@@ -2292,7 +2292,9 @@ def apply_studio_mutation(
                     new_cols.append(dict(item["raw"]))
                 elif "id" in item and "folders" in item:
                     new_cols.append(dict(item))
-            updated_prof = replace(updated_prof, collections=tuple(new_cols))
+            updated_prof = replace(
+                updated_prof, collections=tuple(new_cols), collections_declared=True
+            )
 
         if isinstance(prof_mut.get("badges"), Mapping):
             b_mut = prof_mut["badges"]
@@ -2530,6 +2532,7 @@ def manage_studio_profile(
                 return Err(StreamWeaverError(f"Clone source profile `{src_name}` not found"))
             src_p = src_rp.profile
             collections = copy.deepcopy(src_p.collections)
+            collections_declared = src_p.collections_declared
             badges = copy.deepcopy(src_p.badges)
             meta = copy.deepcopy(src_p.meta)
             settings = copy.deepcopy(src_p.settings)
@@ -2546,6 +2549,7 @@ def manage_studio_profile(
                     return p_err
                 case Ok(collections):
                     pass
+            collections_declared = bool(collections)
             badges = {"ref": "default"} if ("badges", "default") in ws.library.recipes else None
             meta = (
                 None
@@ -2599,6 +2603,7 @@ def manage_studio_profile(
             extra_addons=extra_addons,
             appearance=Appearance(emoji=emoji, accent_color=accent_color),
             collections=collections,
+            collections_declared=collections_declared,
             badges=badges,
             meta=meta,
             settings=settings,

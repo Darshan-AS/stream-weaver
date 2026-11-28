@@ -68,10 +68,21 @@ def _profile(**over: Any) -> Profile:
 def test_profile_doc_round_trip() -> None:
     p = _profile(account_id="acc-1")
     doc = profile_to_doc(p)
+    assert "collections" not in doc
     parsed = parse_profile(doc)
     assert isinstance(parsed, Ok)
     assert parsed.value == p
+    assert parsed.value.collections_declared is False
     assert profile_to_doc(parsed.value) == doc
+
+    p_empty = _profile(account_id="acc-2", collections=(), collections_declared=True)
+    doc_empty = profile_to_doc(p_empty)
+    assert doc_empty["collections"] == []
+    parsed_empty = parse_profile(doc_empty)
+    assert isinstance(parsed_empty, Ok)
+    assert parsed_empty.value == p_empty
+    assert parsed_empty.value.collections_declared is True
+    assert profile_to_doc(parsed_empty.value) == doc_empty
 
 
 @given(st.from_regex(r"^[a-z][a-z0-9_-]{0,31}$", fullmatch=True))

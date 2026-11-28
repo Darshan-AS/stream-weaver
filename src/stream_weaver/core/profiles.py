@@ -96,6 +96,7 @@ class Profile:
     appearance: Appearance = field(default_factory=Appearance)
     # taste
     collections: tuple[Any, ...] = ()  # ref-or-inline items (validated structurally by the compiler)
+    collections_declared: bool = False  # distinguishes explicit `"collections": []` from omitted
     badges: Any = None  # {"ref": id} | inline document | None
     meta: Any = None
     settings: Any = None
@@ -105,9 +106,20 @@ class Profile:
     `extras`: Home rows are exactly `extraCatalogs`, moved first in declared order; collection catalogs are off Home."""
     version: int = PROFILE_SCHEMA_VERSION
 
+    def __post_init__(self) -> None:
+        if self.collections and not self.collections_declared:
+            object.__setattr__(self, "collections_declared", True)
+
     @property
     def has_taste(self) -> bool:
-        return bool(self.collections or self.badges or self.meta or self.settings or self.extra_catalogs)
+        return bool(
+            self.collections
+            or self.collections_declared
+            or self.badges
+            or self.meta
+            or self.settings
+            or self.extra_catalogs
+        )
 
     @property
     def platforms(self) -> tuple[str, ...]:
@@ -308,6 +320,7 @@ def parse_profile(doc: Mapping[str, Any]) -> Result[Profile, ConfigValidationErr
             account_id=account_id,
             appearance=appearance,
             collections=tuple(copy.deepcopy(list(raw_cols))),
+            collections_declared="collections" in doc,
             badges=taste_docs["badges"],
             meta=taste_docs["meta"],
             settings=taste_docs["settings"],
@@ -354,7 +367,7 @@ def profile_to_doc(profile: Profile) -> JsonDict:
     }
     if profile.account_id:
         doc["accountId"] = profile.account_id
-    if profile.collections:
+    if profile.collections or profile.collections_declared:
         doc["collections"] = copy.deepcopy(list(profile.collections))
     for key, val in (("badges", profile.badges), ("meta", profile.meta), ("settings", profile.settings)):
         if val is not None:

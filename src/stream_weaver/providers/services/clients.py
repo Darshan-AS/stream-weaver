@@ -230,11 +230,38 @@ def decompile_nuvio_collections(remote_payload: Any) -> list[JsonDict]:
     return decompiled
 
 
+def _is_cinemeta_addon(addon: Mapping[str, Any]) -> bool:
+    url = str(addon.get("transportUrl") or "").strip().lower()
+    raw_mf = addon.get("manifest")
+    mf_id = str(raw_mf.get("id") or "").strip().lower() if isinstance(raw_mf, Mapping) else ""
+    return "cinemeta" in url or mf_id == "com.linvo.cinemeta"
+
+
+def _is_unpatchable_nuvio_cinemeta(addon: Mapping[str, Any]) -> bool:
+    """
+    True when Cinemeta is configured with `removeStandardCatalogs` (Stremio manifest patching).
+    Nuvio's `sync_push_addons` only accepts addon URLs and fetches manifests live, so pushing
+    raw Cinemeta there would re-expose Cinemeta's standard Popular / Featured rows.
+    """
+    if not _is_cinemeta_addon(addon):
+        return False
+    raw_meta = addon.get("metadata")
+    meta: Mapping[str, Any] = raw_meta if isinstance(raw_meta, Mapping) else {}
+    cm_cfg = meta.get("cinemetaConfig")
+    return isinstance(cm_cfg, Mapping) and bool(cm_cfg.get("removeStandardCatalogs", False))
+
+
 def build_nuvio_addons_payload(addons: list[Any]) -> list[JsonDict]:
     """Pure function: transforms AIOManager account addons into Nuvio's `p_addons` RPC format."""
+    valid_addons = [a for a in addons if isinstance(a, dict)]
+    has_other_enabled = any(
+        not _is_cinemeta_addon(a)
+        and (not isinstance(a.get("flags"), Mapping) or a["flags"].get("enabled", True) is not False)
+        for a in valid_addons
+    )
     p_addons: list[JsonDict] = []
-    for idx, addon in enumerate(addons):
-        if not isinstance(addon, dict):
+    for addon in valid_addons:
+        if has_other_enabled and _is_unpatchable_nuvio_cinemeta(addon):
             continue
         url = str(addon.get("transportUrl", "")).rstrip("/")
         if url and not url.endswith("/manifest.json"):
@@ -250,7 +277,7 @@ def build_nuvio_addons_payload(addons: list[Any]) -> list[JsonDict]:
                 "url": url,
                 "name": str(manifest.get("name") or meta.get("customName") or ""),
                 "enabled": flags.get("enabled", True) is not False,
-                "sort_order": idx,
+                "sort_order": len(p_addons),
             }
         )
     return p_addons
@@ -1014,7 +1041,7 @@ class NuvioClientSync:
         parts: list[str] = [f"{len(p_addons)} addons"]
 
         raw_collections = account.get("nuvioCollections")
-        if isinstance(raw_collections, list) and raw_collections:
+        if isinstance(raw_collections, list):
             compiled_cols = compile_nuvio_collections(raw_collections, addons_list)
             col_res = self._http.request_json(
                 "POST",

@@ -826,3 +826,42 @@ def test_aiostreams_pull_and_push_refresh_encrypted_password(tmp_path: Path) -> 
     assert f"SECRET_AIOSTREAMS_ENCRYPTED_PASSWORD={current_enc}" in (t / ".env").read_text(
         encoding="utf-8"
     )
+
+
+def test_clearing_collections_and_extras_disables_all_aiometadata_home_catalogs(tmp_path: Path) -> None:
+    t = tmp_path / "clear-all"
+    assert runner.invoke(app, ["init", str(t), "--from", str(EXAMPLE)]).exit_code == 0
+    paths = TenantPaths(t)
+
+    mut = apply_studio_mutation(
+        paths,
+        {
+            "profile": {
+                "name": "main",
+                "collections": [],
+            },
+            "metadataPower": {
+                "instance": "default",
+                "catalogOverrides": {
+                    "tmdb.trending::movie": {"enabled": False, "showInHome": False},
+                    "tmdb.trending::series": {"enabled": False, "showInHome": False},
+                },
+            },
+        },
+    )
+    assert isinstance(mut, Ok), mut
+
+    prof_doc = json.loads((t / "profiles" / "main" / "profile.json").read_text(encoding="utf-8"))
+    assert prof_doc["collections"] == []
+
+    meta_doc = json.loads((t / "aiometadata.json").read_text(encoding="utf-8"))
+    by_key = {(c["id"], c["type"]): c for c in meta_doc["catalogs"]}
+    assert by_key[("tmdb.top", "movie")]["enabled"] is False
+    assert by_key[("tmdb.top", "movie")]["showInHome"] is False
+    assert by_key[("tmdb.top", "series")]["enabled"] is False
+    assert by_key[("tmdb.top", "series")]["showInHome"] is False
+    assert by_key[("tmdb.trending", "movie")]["enabled"] is False
+    assert by_key[("tmdb.trending", "movie")]["showInHome"] is False
+
+    val = runner.invoke(app, ["validate", "--dir", str(t)])
+    assert val.exit_code == 0, val.output

@@ -403,3 +403,47 @@ def test_build_nuvio_addons_payload_falls_back_to_custom_name() -> None:
             "sort_order": 1,
         },
     ]
+
+
+def test_build_nuvio_addons_payload_omits_unpatchable_cinemeta_when_other_addons_exist() -> None:
+    from stream_weaver.providers.services.clients import build_nuvio_addons_payload
+
+    cinemeta_patched = {
+        "transportUrl": "https://v3-cinemeta.strem.io",
+        "metadata": {
+            "customName": "Cinemeta",
+            "cinemetaConfig": {"removeStandardCatalogs": True, "removeSearch": True},
+        },
+        "flags": {"enabled": True},
+    }
+    aiometa = {
+        "transportUrl": "https://meta.example.org/stremio/u-1",
+        "metadata": {"customName": "AIOMetadata"},
+        "flags": {"enabled": True},
+    }
+
+    # With another enabled addon present, raw Cinemeta with removeStandardCatalogs is omitted
+    payload = build_nuvio_addons_payload([aiometa, cinemeta_patched])
+    assert payload == [
+        {
+            "url": "https://meta.example.org/stremio/u-1/manifest.json",
+            "name": "AIOMetadata",
+            "enabled": True,
+            "sort_order": 0,
+        }
+    ]
+
+    # When removeStandardCatalogs is False, Cinemeta is preserved with contiguous sort_order
+    cinemeta_unpatched = {
+        "transportUrl": "https://v3-cinemeta.strem.io",
+        "metadata": {"customName": "Cinemeta", "cinemetaConfig": {"removeStandardCatalogs": False}},
+        "flags": {"enabled": True},
+    }
+    kept = build_nuvio_addons_payload([cinemeta_unpatched, aiometa])
+    assert [a["sort_order"] for a in kept] == [0, 1]
+    assert [a["name"] for a in kept] == ["Cinemeta", "AIOMetadata"]
+
+    # If Cinemeta is the only enabled addon, it is kept as fallback
+    sole = build_nuvio_addons_payload([cinemeta_patched])
+    assert len(sole) == 1
+    assert sole[0]["url"] == "https://v3-cinemeta.strem.io/manifest.json"

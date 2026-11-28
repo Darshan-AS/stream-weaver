@@ -218,7 +218,7 @@ def rehydrate_aiomanager(
         for acc in accounts:
             if not isinstance(acc, dict):
                 continue
-            if isinstance(top_collections, list) and top_collections:
+            if isinstance(top_collections, list):
                 acc.setdefault("nuvioCollections", copy.deepcopy(top_collections))
             if isinstance(top_badges, Mapping) and top_badges:
                 acc.setdefault("nuvioBadges", copy.deepcopy(dict(top_badges)))

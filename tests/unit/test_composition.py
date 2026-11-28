@@ -655,3 +655,41 @@ def test_compile_collections_skips_uncached_and_disabled_optional_sources(tmp_pa
         {"id": "dup", "title": "B", "folders": []},
     ]
     assert isinstance(compile_collections(dup_ids, lib, uncached_resolver, skip_unresolved=True), Err)
+
+
+def test_empty_declared_collections_disables_all_aiometadata_catalogs() -> None:
+    from stream_weaver.core.aiomanager_accounts import ResolvedProfile
+    from stream_weaver.core.compile import compile_profile, derive_instance_catalogs
+    from stream_weaver.core.profiles import parse_profile
+
+    meta_doc = {
+        "catalogs": [
+            {"id": "tmdb.top", "type": "movie", "enabled": True, "showInHome": True},
+            {"id": "tmdb.top", "type": "series", "enabled": True, "showInHome": True},
+        ]
+    }
+    base_doc = {"version": 1, "name": "main", "instances": {"aiostreams": "default", "aiometadata": "default"}}
+    lib = Library.load([])
+
+    # Omitted `collections` preserves un-migrated instance catalogs unchanged
+    omitted_prof = parse_profile(base_doc)
+    assert isinstance(omitted_prof, Ok)
+    cp_omitted = compile_profile(ResolvedProfile(omitted_prof.value, {}, {}), lib, {})
+    assert isinstance(cp_omitted, Ok)
+    assert cp_omitted.value.collections is None
+    plan_omitted = derive_instance_catalogs("default", meta_doc, [cp_omitted.value])
+    assert isinstance(plan_omitted, Ok)
+    assert not plan_omitted.value.changed
+    assert all(c["enabled"] and c["showInHome"] for c in plan_omitted.value.catalogs)
+
+    # Explicit `"collections": []` disables every unreferenced catalog (`enabled=False, showInHome=False`)
+    empty_prof = parse_profile({**base_doc, "collections": []})
+    assert isinstance(empty_prof, Ok)
+    cp_empty = compile_profile(ResolvedProfile(empty_prof.value, {}, {}), lib, {})
+    assert isinstance(cp_empty, Ok)
+    assert cp_empty.value.collections is not None
+    assert cp_empty.value.collections_doc == []
+    plan_empty = derive_instance_catalogs("default", meta_doc, [cp_empty.value])
+    assert isinstance(plan_empty, Ok)
+    assert plan_empty.value.changed
+    assert all(not c["enabled"] and not c["showInHome"] for c in plan_empty.value.catalogs)

@@ -425,7 +425,9 @@ function renderStandaloneAddonsCard(ctx) {
     if (addon.metadata && Object.keys(addon.metadata).length) {
       const mPill = document.createElement("span");
       mPill.className = "pill";
-      mPill.textContent = "Preserves metadata";
+      mPill.textContent = addon.name === "cinemeta"
+        ? "Stremio patch config (omitted on Nuvio)"
+        : "Preserves metadata";
       right.appendChild(mPill);
     }
     if (addon.name !== "cinemeta") {

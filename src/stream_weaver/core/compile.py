@@ -78,7 +78,7 @@ def compile_profile(
     ctx = f"profile `{profile.name}`"
 
     compiled_cols: CompiledCollections | None = None
-    if profile.collections:
+    if profile.collections or profile.collections_declared:
         match compile_collections(profile.collections, library, resolver, skip_unresolved=skip_unresolved):
             case Err(err):
                 return Err(ConfigValidationError(f"{ctx}: {err.message}"))

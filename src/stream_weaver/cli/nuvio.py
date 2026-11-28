@@ -135,7 +135,7 @@ def push_nuvio(
     working = dict(env)
     for t in targets:
         cp = t.compiled
-        if "collections" in docs and cp.collections is not None:
+        if "collections" in docs:
             filtered_addons: list[JsonDict] = []
             for addon in _account_addons(t):
                 match inject_secrets(addon, working):
@@ -147,10 +147,11 @@ def push_nuvio(
                     case _:
                         pass
                 filtered_addons.append(addon)
-            payload: JsonDict = {
-                "addons": filtered_addons,
-                "nuvioCollections": filter_optional_nuvio_collections(cp.collections_doc, working),
-            }
+            payload: JsonDict = {"addons": filtered_addons}
+            if cp.collections is not None:
+                payload["nuvioCollections"] = filter_optional_nuvio_collections(
+                    cp.collections_doc, working
+                )
             if t.profile_name_hint:
                 payload["nuvioProfileName"] = t.profile_name_hint
             match inject_secrets(payload, working):
@@ -266,13 +267,16 @@ def pull_nuvio(
 
         changed: list[NuvioDoc] = []
         new_collections = profile.collections
+        new_collections_declared = profile.collections_declared
         if "collections" in remote and cp.collections is not None:
             ejected = eject_collections(remote["collections"], profile.collections, cp.collections, library, cp.resolver)
             if list(ejected) != list(profile.collections):
                 changed.append("collections")
             new_collections = tuple(ejected)
+            new_collections_declared = True
         elif "collections" in remote and cp.collections is None and remote["collections"]:
             new_collections = tuple(remote["collections"])
+            new_collections_declared = True
             changed.append("collections")
         new_docs: dict[str, Any] = {"badges": profile.badges, "meta": profile.meta, "settings": profile.settings}
         for kind in doc_kinds:
@@ -285,6 +289,7 @@ def pull_nuvio(
         updated = replace(
             profile,
             collections=new_collections,
+            collections_declared=new_collections_declared,
             badges=new_docs["badges"],
             meta=new_docs["meta"],
             settings=new_docs["settings"],

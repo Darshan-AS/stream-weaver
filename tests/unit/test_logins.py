@@ -444,3 +444,81 @@ class _NoopNuvioSettingsHttp:
         if url.endswith(("sync_seed_provider_credentials", "sync_push_provider_credentials")):
             return Ok(HttpResponse(status_code=200, data={"ok": True}, text="{}"))
         raise AssertionError(f"unexpected url {url}")
+
+
+def test_push_nuvio_clears_remote_collections_when_empty_and_omits_cinemeta(
+    tmp_path: Path,
+) -> None:
+    from stream_weaver.cli.app import _compile_all_result, _try_context
+    from stream_weaver.cli.nuvio import nuvio_targets, push_nuvio
+    from stream_weaver.core.tenant import TenantPaths
+    from stream_weaver.providers.services.clients import NuvioClientSync
+
+    t = tmp_path / "empty-cols"
+    assert runner.invoke(app, ["init", str(t), "--from", str(Path(__file__).resolve().parents[2] / "examples" / "home")]).exit_code == 0
+    prof_path = t / "profiles" / "main" / "profile.json"
+    prof_doc = json.loads(prof_path.read_text(encoding="utf-8"))
+    prof_doc["collections"] = []
+    prof_path.write_text(json.dumps(prof_doc, indent=2), encoding="utf-8")
+    (t / ".env").write_text(
+        "AIOSTREAMS_URL=https://aiostreams.example.com\n"
+        "AIOSTREAMS_UUID=00000000-0000-4000-8000-000000000001\n"
+        "SECRET_AIOSTREAMS_ENCRYPTED_PASSWORD=enc-pw\n"
+        "AIOMETADATA_URL=https://aiometadata.example.com\n"
+        "AIOMETADATA_UUID=00000000-0000-4000-8000-000000000002\n"
+        "SECRET_NUVIO_ACCESS_TOKEN=eyJvalid\n"
+        "SECRET_NUVIO_REFRESH_TOKEN=r-valid\n"
+        "SECRET_NUVIO_EMAIL=u@example.com\n",
+        encoding="utf-8",
+    )
+    ctx_res = _try_context(TenantPaths(t))
+    assert isinstance(ctx_res, Ok), ctx_res
+    comp_res = _compile_all_result(ctx_res.value)
+    assert isinstance(comp_res, Ok), comp_res
+    targets_res = nuvio_targets(
+        tenant_name=ctx_res.value.manifest.name,
+        scrubbed_aiomanager=json.loads((t / "aiomanager.json").read_text(encoding="utf-8")),
+        env=ctx_res.value.env,
+        compiled_profiles=comp_res.value,
+    )
+    assert isinstance(targets_res, Ok), targets_res
+
+    calls: list[tuple[str, Any]] = []
+
+    class _SyncHttp:
+        def request_json(
+            self,
+            method: str,
+            url: str,
+            *,
+            headers: Mapping[str, str] | None = None,
+            json_body: Any | None = None,
+            raw_body: bytes | None = None,
+            timeout: float = 30.0,
+        ) -> Result[HttpResponse, NetworkError]:
+            _ = method, headers, raw_body, timeout
+            calls.append((url.rsplit("/", 1)[-1], json_body))
+            if url.endswith("sync_pull_profiles"):
+                return Ok(HttpResponse(200, [{"id": "p1", "name": "Main", "profile_index": 1}], ""))
+            return Ok(HttpResponse(204, {}, ""))
+
+    push_res = push_nuvio(targets_res.value, ("collections",), ctx_res.value.env, _SyncHttp())
+    assert isinstance(push_res, Ok), push_res
+
+    addons_call = next(body for ep, body in calls if ep == "sync_push_addons")
+    assert not any("cinemeta" in a["url"] for a in addons_call["p_addons"])
+    col_call = next(body for ep, body in calls if ep == "sync_push_collections")
+    assert col_call["p_collections_json"] == []
+
+    # Omitted `nuvioCollections` syncs addons only without calling sync_push_collections
+    calls.clear()
+    syncer = NuvioClientSync(_SyncHttp())
+    omit_res = syncer.sync_account(
+        {"addons": [{"transportUrl": "https://meta.example.org/stremio/u-1"}]},
+        targets_res.value[0].connection,
+        "",
+        "",
+        ctx_res.value.env,
+    )
+    assert isinstance(omit_res, Ok), omit_res
+    assert [ep for ep, _ in calls] == ["sync_pull_profiles", "sync_push_addons"]
