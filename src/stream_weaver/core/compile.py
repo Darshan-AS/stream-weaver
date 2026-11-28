@@ -70,6 +70,8 @@ def compile_profile(
     resolved: ResolvedProfile,
     library: Library,
     aiomanager_doc: Mapping[str, Any],
+    *,
+    skip_unresolved: bool = True,
 ) -> Result[CompiledProfile, ConfigValidationError]:
     resolver = build_addon_resolver(resolved, aiomanager_doc)
     profile = resolved.profile
@@ -77,7 +79,7 @@ def compile_profile(
 
     compiled_cols: CompiledCollections | None = None
     if profile.collections:
-        match compile_collections(profile.collections, library, resolver):
+        match compile_collections(profile.collections, library, resolver, skip_unresolved=skip_unresolved):
             case Err(err):
                 return Err(ConfigValidationError(f"{ctx}: {err.message}"))
             case Ok(cc):

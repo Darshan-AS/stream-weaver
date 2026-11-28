@@ -33,6 +33,17 @@ def _url_identity(url: str) -> str:
     return url.strip().removesuffix("/manifest.json").rstrip("/")
 
 
+def _extra_url_identities(url: str) -> tuple[str, ...]:
+    """Handles minor addon endpoint variations such as `/nuvio/manifest.json` vs `/manifest.json`."""
+    ident = _url_identity(url)
+    alts = [ident]
+    if ident.endswith("/nuvio"):
+        alts.append(ident.removesuffix("/nuvio").rstrip("/"))
+    elif "bingecat." in ident.lower():
+        alts.append(f"{ident}/nuvio")
+    return tuple(dict.fromkeys(alts))
+
+
 def _manifests_by_url(aiomanager_doc: Mapping[str, Any]) -> dict[str, Mapping[str, Any]]:
     """transport-url identity → fullest cached manifest (savedAddons first, then account addons)."""
     out: dict[str, Mapping[str, Any]] = {}
@@ -80,6 +91,18 @@ def build_addon_resolver(resolved: ResolvedProfile, aiomanager_doc: Mapping[str,
     streams_binding = resolved.instances.get("aiostreams")
     if streams_binding is not None:
         streams_mf = _lookup(manifests, instance_url_identities(streams_binding))
+        if streams_mf is None:
+            streams_mf = next(
+                (
+                    cand
+                    for cand in manifests.values()
+                    if any(
+                        isinstance(c, Mapping) and _PRESET_PREFIX_RE.match(str(c.get("id") or ""))
+                        for c in cand.get("catalogs", [])
+                    )
+                ),
+                None,
+            )
         catalogs = tuple(c for c in (streams_mf or {}).get("catalogs", []) if isinstance(c, Mapping))
         presets = frozenset(
             m.group(1) for c in catalogs if (m := _PRESET_PREFIX_RE.match(str(c.get("id") or "")))
@@ -94,10 +117,18 @@ def build_addon_resolver(resolved: ResolvedProfile, aiomanager_doc: Mapping[str,
         )
 
     for extra in resolved.profile.extra_addons:
-        mf = manifests.get(_url_identity(extra.transport_url))
+        mf = _lookup(manifests, set(_extra_url_identities(extra.transport_url)))
+        if mf is None and (extra.name == "bingecat" or "bingecat." in extra.transport_url.lower()):
+            aicat_mfs = [
+                cand
+                for cand in manifests.values()
+                if str(cand.get("id") or "").startswith("com.aicat.")
+            ]
+            mf = next((c for c in aicat_mfs if c.get("catalogs")), aicat_mfs[0] if aicat_mfs else None)
         addons[extra.name] = AddonInfo(
             name=extra.name,
             addon_id=str(mf.get("id")) if mf and mf.get("id") else "",
             catalogs=tuple(c for c in (mf or {}).get("catalogs", []) if isinstance(c, Mapping)),
+            enabled=extra.enabled,
         )
     return AddonResolver(addons=addons)

@@ -544,3 +544,144 @@ def test_unified_push_pull_diff_and_apply_debrid_and_packs(tmp_path: Path) -> No
     mgr_err = push_workspace(paths, target="aiomanager", http_client=client)
     assert isinstance(mgr_err, Err)
     assert "sw login stremio" in str(mgr_err.error)
+
+
+def test_addon_index_matches_bingecat_nuvio_variant_and_manifest_id_fallback() -> None:
+    from stream_weaver.core.addon_index import build_addon_resolver
+    from stream_weaver.core.aiomanager_accounts import ResolvedProfile
+    from stream_weaver.core.profiles import ExtraAddon, Profile
+
+    prof = Profile(
+        name="main",
+        display_name="Main",
+        instances={"aiostreams": "default", "aiometadata": "default"},
+        extra_addons=(
+            ExtraAddon(
+                name="bingecat",
+                transport_url="https://bingecat.com/stremio/{{SECRET_BINGECAT_TOKEN}}/manifest.json",
+                enabled=True,
+            ),
+        ),
+    )
+    resolved = ResolvedProfile(profile=prof, instances={}, logins={})
+
+    # Variant 1: AIOManager cached `/nuvio/manifest.json` while profile uses `/manifest.json`
+    mgr_nuvio = {
+        "accounts": [
+            {
+                "addons": [
+                    {
+                        "transportUrl": "https://bingecat.com/stremio/{{SECRET_BINGECAT_TOKEN}}/nuvio/manifest.json",
+                        "manifest": {
+                            "id": "com.aicat.{{SECRET_BINGECAT_TOKEN}}.nuvio",
+                            "catalogs": [{"id": "aicat_1", "type": "movie", "name": "AI Recommendations"}],
+                        },
+                    }
+                ]
+            }
+        ]
+    }
+    res1 = build_addon_resolver(resolved, mgr_nuvio)
+    bc1 = res1.get("bingecat")
+    assert bc1 is not None
+    assert bc1.addon_id == "com.aicat.{{SECRET_BINGECAT_TOKEN}}.nuvio"
+    assert len(bc1.catalogs) == 1
+
+    # Variant 2: Manifest id fallback (`com.aicat.*`) when transportUrl differs
+    mgr_fallback = {
+        "accounts": [
+            {
+                "addons": [
+                    {
+                        "transportUrl": "https://mirror.example.org/custom/manifest.json",
+                        "manifest": {
+                            "id": "com.aicat.custom",
+                            "catalogs": [{"id": "aicat_2", "type": "series", "name": "AI Recommendations"}],
+                        },
+                    }
+                ]
+            }
+        ]
+    }
+    res2 = build_addon_resolver(resolved, mgr_fallback)
+    bc2 = res2.get("bingecat")
+    assert bc2 is not None
+    assert bc2.addon_id == "com.aicat.custom"
+    assert len(bc2.catalogs) == 1
+
+
+def test_workspace_loads_and_validates_after_adopt_without_bingecat(tmp_path: Path) -> None:
+    from stream_weaver.cli.nuvio import NuvioTarget, _account_addons
+    from stream_weaver.core.aiomanager_accounts import ResolvedProfile
+    from stream_weaver.core.compile import compile_profile
+    from stream_weaver.core.library import Library
+    from stream_weaver.core.profiles import parse_profile
+    from stream_weaver.resources import bundled_shared_library_root
+
+    t = tmp_path / "adopted"
+    assert runner.invoke(app, ["init", str(t), "--from", str(EXAMPLE)]).exit_code == 0
+    paths = TenantPaths(t)
+
+    # Simulate Adopt Pull overwriting aiomanager.json with an account that has no BingeCat
+    (t / "aiomanager.json").write_text(
+        json.dumps(
+            {
+                "version": "2.0.0",
+                "accounts": [
+                    {
+                        "id": "00000000-0000-4000-8000-000000000099",
+                        "name": "Demo",
+                        "addons": [],
+                        "connections": [],
+                    }
+                ],
+                "addons": {"version": 1, "savedAddons": []},
+            },
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    state_res = inspect_tenant_state(paths)
+    assert isinstance(state_res, Ok), state_res
+    mut_res = apply_studio_mutation(
+        paths,
+        {"profile": {"name": "main", "bingecatEnabled": False}},
+    )
+    assert isinstance(mut_res, Ok), mut_res
+    val_res = runner.invoke(app, ["validate", "--dir", str(t)])
+    assert val_res.exit_code == 0, val_res.output
+
+    # Disabled bingecat must not leak into Nuvio addon push payload (so unset SECRET_BINGECAT_TOKEN doesn't fail)
+    prof_doc = json.loads((t / "profiles" / "main" / "profile.json").read_text(encoding="utf-8"))
+    prof_res = parse_profile(prof_doc)
+    assert isinstance(prof_res, Ok), prof_res
+    lib_roots = [t / "library"]
+    if (shared := bundled_shared_library_root()) is not None:
+        lib_roots.append(shared)
+    lib = Library.load(lib_roots)
+    mgr_doc = json.loads((t / "aiomanager.json").read_text(encoding="utf-8"))
+    cp_res = compile_profile(ResolvedProfile(profile=prof_res.value, instances={}, logins={}), lib, mgr_doc)
+    assert isinstance(cp_res, Ok), cp_res
+    assert cp_res.value.collections is not None
+    fy_col = next(c for c in cp_res.value.collections.collections if c["id"] == "col-for-you-discovery")
+    folder_ids = [f["id"] for f in fy_col["folders"]]
+    assert "fld-ai-picks" not in folder_ids
+    assert "fld-trending-popular" in folder_ids
+    assert "fld-top-rated" in folder_ids
+
+    addons_for_nuvio = _account_addons(
+        NuvioTarget(
+            compiled=cp_res.value,
+            connection={},
+            master_password="",
+            salt_b64="",
+            profile_name_hint=None,
+        )
+    )
+    assert all("bingecat" not in str(a.get("transportUrl", "")).lower() for a in addons_for_nuvio)
+
+    # Removing aiomanager.json completely must also load cleanly
+    (t / "aiomanager.json").unlink()
+    assert isinstance(inspect_tenant_state(paths), Ok)

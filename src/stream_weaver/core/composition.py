@@ -46,6 +46,7 @@ class AddonInfo:
     addon_id: str  # manifest id as Nuvio expects it in `addonId`
     catalogs: tuple[Mapping[str, Any], ...] = ()  # cached manifest catalogs ({id,type,name,...})
     presets: frozenset[str] = frozenset()  # AIOStreams: preset instance ids present (e.g. {"ito","lib"})
+    enabled: bool = True
 
 
 @dataclass(frozen=True, slots=True)
@@ -196,6 +197,23 @@ class CompiledCollections:
     catalog_uses: tuple[CatalogUse, ...]
     provenance: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
     """folder id → `{"ref", "with"}` for folders that came from a recipe (used by eject)."""
+    warnings: tuple[str, ...] = ()
+
+
+def _is_skippable_unresolved(src: Mapping[str, Any], resolver: AddonResolver) -> bool:
+    """True when an unresolved source depends on an optional/uncached/disabled addon rather than malformed schema."""
+    if "addonId" in src and "addon" not in src:
+        return False
+    name = src.get("addon")
+    ctype = src.get("type")
+    if not isinstance(name, str) or not name or not isinstance(ctype, str) or not ctype:
+        return False
+    info = resolver.get(name)
+    if info is None or not info.enabled:
+        return True
+    if "match" in src and is_json_mapping(src["match"]):
+        return True
+    return "preset" in src and "catalog" in src
 
 
 def _is_ref(item: Any) -> bool:
@@ -219,6 +237,8 @@ def _compile_folder(
     *,
     context: str,
     uses: list[CatalogUse],
+    skip_unresolved: bool = False,
+    warnings: list[str] | None = None,
 ) -> Result[JsonDict, ConfigValidationError]:
     out = copy.deepcopy(dict(folder))
     sources = folder.get("sources", [])
@@ -246,8 +266,18 @@ def _compile_folder(
         elif is_json_mapping(cat) and cat.get("id"):
             definition = cat
             src_map.setdefault("type", cat.get("type"))
+        if skip_unresolved and isinstance(src_map.get("addon"), str) and src_map["addon"]:
+            info = resolver.get(src_map["addon"])
+            if info is not None and not info.enabled:
+                if warnings is not None:
+                    warnings.append(f"{src_ctx}: skipped (addon `{info.name}` is disabled)")
+                continue
         match compile_source(src_map, resolver, context=src_ctx):
             case Err() as err:
+                if skip_unresolved and _is_skippable_unresolved(src_map, resolver):
+                    if warnings is not None:
+                        warnings.append(f"{src_ctx}: skipped ({err.error.message})")
+                    continue
                 return err
             case Ok(compiled):
                 pass
@@ -261,12 +291,17 @@ def _compile_folder(
 
 
 def compile_collections(
-    items: Sequence[Any], library: Library, resolver: AddonResolver
+    items: Sequence[Any],
+    library: Library,
+    resolver: AddonResolver,
+    *,
+    skip_unresolved: bool = False,
 ) -> Result[CompiledCollections, ConfigValidationError]:
     """Compiles a profile's `collections` (ref-or-inline, two levels) into raw Nuvio collections."""
     out: list[JsonDict] = []
     uses: list[CatalogUse] = []
     provenance: dict[str, Mapping[str, Any]] = {}
+    warnings: list[str] = []
     for ci, item in enumerate(items):
         ctx = f"collections[{ci}]"
         if _is_ref(item):
@@ -304,10 +339,21 @@ def compile_collections(
                 return _err(f"{fctx}: must be a `{{ref}}` or an inline folder object")
             if not is_json_mapping(folder) or not folder.get("id"):
                 return _err(f"{fctx}: folder must be an object with `id`")
-            match _compile_folder(folder, library, resolver, context=fctx, uses=uses):
+            match _compile_folder(
+                folder,
+                library,
+                resolver,
+                context=fctx,
+                uses=uses,
+                skip_unresolved=skip_unresolved,
+                warnings=warnings,
+            ):
                 case Err() as err:
                     return err
                 case Ok(cf):
+                    if skip_unresolved and folder.get("sources") and not cf["sources"]:
+                        warnings.append(f"{fctx}: omitted folder (no resolvable sources)")
+                        continue
                     compiled_folders.append(cf)
             if origin is not None:
                 provenance[str(folder["id"])] = origin
@@ -316,7 +362,14 @@ def compile_collections(
     ids = [c["id"] for c in out]
     if len(set(ids)) != len(ids):
         return _err(f"collections: duplicate collection ids {sorted({i for i in ids if ids.count(i) > 1})}")
-    return Ok(CompiledCollections(collections=tuple(out), catalog_uses=tuple(uses), provenance=provenance))
+    return Ok(
+        CompiledCollections(
+            collections=tuple(out),
+            catalog_uses=tuple(uses),
+            provenance=provenance,
+            warnings=tuple(warnings),
+        )
+    )
 
 
 def eject_collections(

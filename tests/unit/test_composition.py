@@ -570,3 +570,88 @@ def test_recipe_dataclass_is_frozen_value() -> None:
     )
     assert not r.is_parameterised
     assert recipe_to_doc(r)["folder"] == {"id": "x"}
+
+
+def test_compile_collections_skips_uncached_and_disabled_optional_sources(tmp_path: Path) -> None:
+    lib = _lib(tmp_path)
+    _write_recipe(
+        tmp_path / "lib",
+        "folder",
+        "fld-ai-picks",
+        {
+            "id": "fld-ai-picks",
+            "title": "AI Picks",
+            "sources": [
+                {"addon": "bingecat", "type": "movie", "match": {"name": "AI Recommendations"}},
+            ],
+        },
+    )
+    _write_recipe(
+        tmp_path / "lib",
+        "folder",
+        "fld-meta",
+        {
+            "id": "fld-meta",
+            "title": "Trending",
+            "sources": [
+                {"addon": "aiometadata", "type": "movie", "catalogId": "tmdb.top", "title": "Top"},
+            ],
+        },
+    )
+    _write_recipe(
+        tmp_path / "lib",
+        "collection",
+        "col-for-you-discovery",
+        {
+            "id": "col-for-you-discovery",
+            "title": "For You",
+            "folders": [{"ref": "fld-ai-picks"}, {"ref": "fld-meta"}],
+        },
+    )
+    lib = Library.load([tmp_path / "lib"])
+
+    uncached_resolver = AddonResolver(
+        addons={
+            "aiometadata": AddonInfo("aiometadata", "aio-metadata"),
+            "bingecat": AddonInfo("bingecat", "", catalogs=(), enabled=True),
+        }
+    )
+    items = [{"ref": "col-for-you-discovery"}]
+
+    # Strict default still fails on uncached match
+    assert isinstance(compile_collections(items, lib, uncached_resolver), Err)
+
+    # Resilient mode omits empty fld-ai-picks while preserving AIOMetadata folder
+    ok_res = compile_collections(items, lib, uncached_resolver, skip_unresolved=True)
+    assert isinstance(ok_res, Ok), ok_res
+    compiled = ok_res.value
+    assert len(compiled.collections) == 1
+    assert [f["id"] for f in compiled.collections[0]["folders"]] == ["fld-meta"]
+    assert any("bingecat" in w for w in compiled.warnings)
+    assert any("fld-ai-picks" in w for w in compiled.warnings)
+
+    # Disabled addon is skipped even when a cached manifest is present
+    disabled_resolver = AddonResolver(
+        addons={
+            "aiometadata": AddonInfo("aiometadata", "aio-metadata"),
+            "bingecat": AddonInfo(
+                "bingecat",
+                "com.aicat.tok",
+                catalogs=({"id": "aicat_list_1", "type": "movie", "name": "AI Recommendations"},),
+                enabled=False,
+            ),
+        }
+    )
+    dis_res = compile_collections(items, lib, disabled_resolver, skip_unresolved=True)
+    assert isinstance(dis_res, Ok), dis_res
+    assert [f["id"] for f in dis_res.value.collections[0]["folders"]] == ["fld-meta"]
+    assert any("disabled" in w for w in dis_res.value.warnings)
+
+    # Structural errors (missing type, duplicate ids) still fail even when skip_unresolved=True
+    bad_type = [{"id": "c1", "title": "Bad", "folders": [{"id": "f1", "title": "F1", "sources": [{"addon": "bingecat"}]}]}]
+    assert isinstance(compile_collections(bad_type, lib, uncached_resolver, skip_unresolved=True), Err)
+    dup_ids = [
+        {"id": "dup", "title": "A", "folders": []},
+        {"id": "dup", "title": "B", "folders": []},
+    ]
+    assert isinstance(compile_collections(dup_ids, lib, uncached_resolver, skip_unresolved=True), Err)

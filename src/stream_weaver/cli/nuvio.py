@@ -176,7 +176,12 @@ def push_nuvio(
 def _account_addons(t: NuvioTarget) -> list[JsonDict]:
     """The addon list Nuvio should hold for this profile — taken from the managed account build."""
     acc = build_managed_account("", t.resolved, None)
-    return [a for a in acc.get("addons", []) if isinstance(a, dict)]
+    return [
+        a
+        for a in acc.get("addons", [])
+        if isinstance(a, dict)
+        and (not isinstance(a.get("flags"), Mapping) or a["flags"].get("enabled", True) is not False)
+    ]
 
 
 # ---------------------------------------------------------------------------

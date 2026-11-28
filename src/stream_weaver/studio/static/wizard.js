@@ -120,6 +120,7 @@ export function openSetupWizard(ctx) {
       .filter(c => c.ref === "regional-cinema" && c.with && c.with.language)
       .map(c => c.with.language)
   );
+  const defaultDiscCol = ctx.isEnvKeyReady("SECRET_BINGECAT_TOKEN") ? "col-for-you-discovery" : "col-discover";
 
   const wiz = {
     step: 1,
@@ -132,7 +133,7 @@ export function openSetupWizard(ctx) {
     adoptSteps: [],
     adoptError: "",
     adoptDone: false,
-    selectedCols: existingColRefs.size ? existingColRefs : new Set(["col-for-you-discovery", "col-streaming-services", "col-genres-moods"]),
+    selectedCols: existingColRefs.size ? existingColRefs : new Set([defaultDiscCol, "col-streaming-services", "col-genres-moods"]),
     selectedRegional: existingRegLangs,
     subtitlePref: (prof?.settings?.with?.subtitlePreferred) || "en",
     dualSubQuick: (st.dualSubtitles?.pairs?.length ? `${st.dualSubtitles.pairs[0][0]}:${st.dualSubtitles.pairs[0][1]}` : ""),
@@ -711,6 +712,12 @@ function makeWizardEnvInput(ctx, key, label, signupUrl, opts = {}) {
   return card;
 }
 
+const SECRET_DISPLAY_LABELS = {
+  SECRET_BINGECAT_TOKEN: "BingeCat",
+  SECRET_ITSOUT_TOKEN: "ItsOut",
+  SECRET_TRAKT_TOKEN_ID: "Trakt",
+};
+
 function renderStep3Taste(container, wiz, ctx, rerender) {
   const { escapeHtml, icon } = ctx.ui;
   const st = ctx.state;
@@ -748,7 +755,11 @@ function renderStep3Taste(container, wiz, ctx, rerender) {
       const sub = document.createElement("div");
       sub.style.fontSize = "11px";
       sub.style.color = "var(--muted)";
-      sub.textContent = `${(lc.folders || []).length} folders`;
+      const missingOpt = (lc.requiredSecrets || []).filter(k => !isWizardKeyReady(ctx, wiz, k));
+      const optNote = missingOpt.length
+        ? ` · Optional: ${missingOpt.map(k => SECRET_DISPLAY_LABELS[k] || k).join("/")} (auto-skipped until configured)`
+        : "";
+      sub.textContent = `${(lc.folders || []).length} folders${optNote}`;
       card.append(top, sub);
       colGrid.appendChild(card);
     });
@@ -1103,10 +1114,12 @@ function renderStep4Launch(container, wiz, ctx, rerender) {
       }
       if (prof) {
         const hasMdb = isWizardKeyReady(ctx, wiz, "SECRET_MDBLIST_API_KEY");
+        const hasBingeCat = isWizardKeyReady(ctx, wiz, "SECRET_BINGECAT_TOKEN");
         mut.profile = {
           name: prof.name,
           collections: collectionsPayload,
           stremioEnabled: wiz.wantStremio,
+          bingecatEnabled: hasBingeCat,
           nuvio: prof.nuvio ? {
             profileId: wiz.nuvioProfileId || prof.nuvio.profileId || "",
             profileName: prof.nuvio.profileName || "",
