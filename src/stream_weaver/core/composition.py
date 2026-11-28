@@ -527,6 +527,220 @@ class ExtraCatalog:
     definition: Mapping[str, Any] | None = None  # rendered catalog recipe (materialised if absent)
 
 
+_BUILTIN_TRAKT_CATALOGS: dict[tuple[str, str], JsonDict] = {
+    ("trakt.trending.movies", "movie"): {
+        "id": "trakt.trending.movies",
+        "name": "Trakt Trending",
+        "type": "movie",
+        "source": "trakt",
+        "cacheTTL": 7200,
+    },
+    ("trakt.trending.shows", "series"): {
+        "id": "trakt.trending.shows",
+        "name": "Trakt Trending",
+        "type": "series",
+        "source": "trakt",
+        "cacheTTL": 7200,
+    },
+    ("trakt.popular.movies", "movie"): {
+        "id": "trakt.popular.movies",
+        "name": "Trakt Popular",
+        "type": "movie",
+        "source": "trakt",
+        "cacheTTL": 7200,
+    },
+    ("trakt.popular.shows", "series"): {
+        "id": "trakt.popular.shows",
+        "name": "Trakt Popular",
+        "type": "series",
+        "source": "trakt",
+        "cacheTTL": 7200,
+    },
+    ("trakt.most_favorited.movies.weekly", "movie"): {
+        "id": "trakt.most_favorited.movies.weekly",
+        "name": "Trakt Most Favorited (Weekly)",
+        "type": "movie",
+        "source": "trakt",
+        "cacheTTL": 7200,
+    },
+    ("trakt.most_favorited.shows.weekly", "series"): {
+        "id": "trakt.most_favorited.shows.weekly",
+        "name": "Trakt Most Favorited (Weekly)",
+        "type": "series",
+        "source": "trakt",
+        "cacheTTL": 7200,
+    },
+    ("trakt.anticipated.movies", "movie"): {
+        "id": "trakt.anticipated.movies",
+        "name": "Trakt Anticipated",
+        "type": "movie",
+        "source": "trakt",
+        "cacheTTL": 7200,
+    },
+    ("trakt.anticipated.shows", "series"): {
+        "id": "trakt.anticipated.shows",
+        "name": "Trakt Anticipated",
+        "type": "series",
+        "source": "trakt",
+        "cacheTTL": 7200,
+    },
+    ("trakt.boxoffice", "movie"): {
+        "id": "trakt.boxoffice",
+        "name": "Trakt Box Office",
+        "type": "movie",
+        "source": "trakt",
+        "cacheTTL": 7200,
+    },
+    ("trakt.calendar", "series"): {
+        "id": "trakt.calendar",
+        "name": "Airing Soon",
+        "type": "series",
+        "source": "trakt",
+        "cacheTTL": 300,
+        "metadata": {"airingSoonDays": 7},
+    },
+    ("trakt.unwatched", "series"): {
+        "id": "trakt.unwatched",
+        "name": "My Recently Aired",
+        "type": "series",
+        "source": "trakt",
+        "cacheTTL": 300,
+    },
+    ("trakt.upnext", "series"): {
+        "id": "trakt.upnext",
+        "name": "Trakt Up Next",
+        "type": "series",
+        "source": "trakt",
+        "cacheTTL": 300,
+        "metadata": {"useShowPosterForUpNext": True, "includeAnimeInUpNext": True},
+    },
+    ("trakt.watchlist.movies", "movie"): {
+        "id": "trakt.watchlist.movies",
+        "name": "Trakt Watchlist",
+        "type": "movie",
+        "source": "trakt",
+        "cacheTTL": 7200,
+    },
+    ("trakt.watchlist.series", "series"): {
+        "id": "trakt.watchlist.series",
+        "name": "Trakt Watchlist",
+        "type": "series",
+        "source": "trakt",
+        "cacheTTL": 7200,
+    },
+    ("trakt.watchlist.shows", "series"): {
+        "id": "trakt.watchlist.shows",
+        "name": "Trakt Watchlist",
+        "type": "series",
+        "source": "trakt",
+        "cacheTTL": 7200,
+    },
+    ("trakt.recommendations.movies", "movie"): {
+        "id": "trakt.recommendations.movies",
+        "name": "Trakt Recommendations",
+        "type": "movie",
+        "source": "trakt",
+        "cacheTTL": 7200,
+    },
+    ("trakt.recommendations.shows", "series"): {
+        "id": "trakt.recommendations.shows",
+        "name": "Trakt Recommendations",
+        "type": "series",
+        "source": "trakt",
+        "cacheTTL": 7200,
+    },
+}
+
+_BUILTIN_TMDB_SPECS: dict[str, tuple[str, int, bool]] = {
+    "tmdb.top": ("TMDB Popular", 86400, True),
+    "tmdb.top_rated": ("TMDB Top Rated", 86400, True),
+    "tmdb.trending": ("TMDB Trending", 7200, True),
+    "tmdb.language": ("TMDB Language", 86400, False),
+    "tmdb.year": ("TMDB Year", 86400, False),
+}
+
+_BUILTIN_MAL_SPECS: dict[str, tuple[str, str, int]] = {
+    "mal.airing": ("Anime Airing Now", "series", 43200),
+    "mal.most_popular": ("Popular Anime", "series", 86400),
+    "mal.top_anime": ("Top Rated Anime", "series", 86400),
+    "mal.top_movies": ("Top Anime Movies", "movie", 86400),
+    "mal.top_series": ("Top Anime Series", "series", 86400),
+    "mal.schedule": ("Anime Schedule", "series", 43200),
+    "mal.genres": ("Anime Genres", "series", 86400),
+}
+
+_BUILTIN_STREAMING_LABELS: dict[str, str] = {
+    "nfx": "Netflix",
+    "amp": "Prime Video",
+    "atp": "Apple TV+",
+    "dnp": "Disney+",
+    "hbm": "HBO Max",
+    "hlu": "Hulu",
+    "pmp": "Paramount+",
+    "pcp": "Peacock Premium",
+    "cts": "Curiosity Stream",
+    "hst": "JioHotstar",
+    "slv": "Sony LIV",
+    "zee": "Zee5",
+}
+
+
+def builtin_aiometadata_catalog_definition(catalog_id: str, media_type: str) -> JsonDict | None:
+    """
+    Returns a canonical AIOMetadata `catalogs[]` entry for standard built-in catalogs
+    (Trakt, TMDB, MAL, Streaming providers) when an adopted or minimal `aiometadata.json`
+    does not already list them.
+    """
+    trakt_def = _BUILTIN_TRAKT_CATALOGS.get((catalog_id, media_type))
+    if trakt_def is not None:
+        return copy.deepcopy(trakt_def)
+
+    tmdb_base = catalog_id.removesuffix(f"_{media_type}")
+    tmdb_spec = _BUILTIN_TMDB_SPECS.get(tmdb_base)
+    if tmdb_spec is not None and media_type in ("movie", "series"):
+        name, ttl, with_sort = tmdb_spec
+        entry: JsonDict = {"id": tmdb_base, "name": name, "type": media_type, "source": "tmdb", "cacheTTL": ttl}
+        if with_sort:
+            entry["sort"] = "default"
+            entry["order"] = "asc"
+        return entry
+
+    mal_base = catalog_id.removesuffix("_anime")
+    mal_spec = _BUILTIN_MAL_SPECS.get(mal_base)
+    if mal_spec is not None and media_type in ("anime", "series", "movie"):
+        name, display_type, ttl = mal_spec
+        return {
+            "id": mal_base,
+            "name": name,
+            "sort": "default",
+            "type": "anime",
+            "order": "asc",
+            "source": "mal",
+            "displayType": display_type,
+            "cacheTTL": ttl,
+        }
+
+    for mtype in ("movie", "series"):
+        if media_type != mtype or not catalog_id.startswith("streaming."):
+            continue
+        code = catalog_id.removeprefix("streaming.").removesuffix(f"_{mtype}")
+        label = _BUILTIN_STREAMING_LABELS.get(code)
+        if label is not None:
+            return {
+                "id": f"streaming.{code}",
+                "name": label,
+                "sort": "popularity",
+                "type": mtype,
+                "order": "asc",
+                "source": "streaming",
+                "displayType": mtype,
+                "sortDirection": "desc",
+                "cacheTTL": 86400,
+            }
+
+    return None
+
+
 def derive_catalogs(
     instance_catalogs: Sequence[Mapping[str, Any]],
     uses: Sequence[CatalogUse],
@@ -590,12 +804,13 @@ def derive_catalogs(
         out.append(new)
 
     for u in missing:
-        if not u.definition:
+        definition = u.definition or builtin_aiometadata_catalog_definition(u.catalog_id, u.type)
+        if not definition:
             return _err(
                 f"collections reference catalog `{u.catalog_id}` ({u.type}) which the AIOMetadata instance does not list "
                 "and no library catalog recipe defines"
             )
-        new = copy.deepcopy(dict(u.definition))
+        new = copy.deepcopy(dict(definition))
         new["enabled"] = True
         new["showInHome"] = home_rows == "all"
         out.append(new)

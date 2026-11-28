@@ -693,3 +693,26 @@ def test_empty_declared_collections_disables_all_aiometadata_catalogs() -> None:
     assert isinstance(plan_empty, Ok)
     assert plan_empty.value.changed
     assert all(not c["enabled"] and not c["showInHome"] for c in plan_empty.value.catalogs)
+
+
+def test_derive_catalogs_materialises_missing_builtin_catalogs() -> None:
+    uses = [
+        CatalogUse("trakt.trending.movies", "movie"),
+        CatalogUse("trakt.trending.shows", "series"),
+        CatalogUse("tmdb.top", "movie"),
+        CatalogUse("mal.airing_anime", "series"),
+        CatalogUse("streaming.nfx_movie", "movie"),
+    ]
+    res = derive_catalogs([], uses)
+    assert isinstance(res, Ok), res
+    by_key = {(c["id"], c["type"]): c for c in res.value}
+    assert by_key[("trakt.trending.movies", "movie")]["source"] == "trakt"
+    assert by_key[("trakt.trending.movies", "movie")]["enabled"] is True
+    assert by_key[("trakt.trending.movies", "movie")]["showInHome"] is True
+    assert by_key[("trakt.trending.shows", "series")]["enabled"] is True
+    assert by_key[("tmdb.top", "movie")]["name"] == "TMDB Popular"
+    assert by_key[("mal.airing", "anime")]["displayType"] == "series"
+    assert by_key[("streaming.nfx", "movie")]["name"] == "Netflix"
+
+    # Truly unknown built-ins still fail validation
+    assert isinstance(derive_catalogs([], [CatalogUse("builtin.missing", "movie")]), Err)
