@@ -139,6 +139,7 @@ from stream_weaver.effects.storage import (
     write_text_file,
 )
 from stream_weaver.providers.services import (
+    AIOStreamsService,
     build_config_services,
     extract_home_catalog_urls,
     refresh_addon_manifests,
@@ -4151,6 +4152,11 @@ def pull_workspace(
                     case Ok(remote_cfg):
                         pass
             scrubbed_cfg, working = harvest_and_scrub(svc_id, remote_cfg, working)
+            svc_impl = services[svc_id]
+            if isinstance(svc_impl, AIOStreamsService):
+                discovered_secrets = svc_impl.discovered_secrets(binding)
+                if discovered_secrets:
+                    working.update(discovered_secrets)
             cfg_path = _service_doc_path(paths.docs_dir, svc_id, binding.name)
             match write_json_file(cfg_path, scrubbed_cfg):
                 case Err(w_err):

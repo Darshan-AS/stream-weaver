@@ -54,10 +54,24 @@ class AIOStreamsService:
 
     def __init__(self, http_client: HttpClientProtocol) -> None:
         self._http = http_client
+        self._discovered_by_binding: dict[tuple[str, str], dict[str, str]] = {}
 
     @property
     def service_id(self) -> ServiceId:
         return "aiostreams"
+
+    def discovered_secrets(self, binding: InstanceBinding) -> dict[str, str]:
+        """Returns any `SECRET_*_ENCRYPTED_PASSWORD` harvested for `binding` during pull/push."""
+        return dict(self._discovered_by_binding.get((binding.base_url, binding.uuid), {}))
+
+    @staticmethod
+    def _extract_encrypted_password(data: Any) -> str:
+        if not isinstance(data, Mapping):
+            return ""
+        raw_data = data.get("data")
+        if isinstance(raw_data, Mapping):
+            return str(raw_data.get("encryptedPassword") or "").strip()
+        return ""
 
     def pull_remote(self, binding: InstanceBinding) -> Result[JsonDict]:
         base_url = binding.base_url
@@ -70,6 +84,11 @@ class AIOStreamsService:
             case Ok(resp) if resp.status_code != 200:
                 return _http_err("AIOStreams", "Pull", resp.status_code, resp.data, url)
             case Ok(resp):
+                enc_pass = self._extract_encrypted_password(resp.data)
+                if enc_pass:
+                    self._discovered_by_binding[(base_url, binding.uuid)] = {
+                        f"SECRET_{binding.prefix}_ENCRYPTED_PASSWORD": enc_pass
+                    }
                 return normalize_aiostreams(resp.data)
 
     def push_remote(
@@ -136,12 +155,31 @@ class AIOStreamsService:
                 return err
             case Ok(resp) if resp.status_code != 200:
                 return _http_err("AIOStreams", "Push", resp.status_code, resp.data, url)
-            case Ok():
+            case Ok(resp):
+                enc_pass = self._extract_encrypted_password(resp.data)
+                if not enc_pass:
+                    match self._http.request_json(
+                        "GET",
+                        f"{url}?raw=true",
+                        headers={"Authorization": f"Basic {token}"},
+                        timeout=10.0,
+                    ):
+                        case Ok(get_resp) if get_resp.status_code == 200:
+                            enc_pass = self._extract_encrypted_password(get_resp.data)
+                        case _:
+                            pass
+                discovered = (
+                    {f"SECRET_{binding.prefix}_ENCRYPTED_PASSWORD": enc_pass}
+                    if enc_pass
+                    else {}
+                )
+                if discovered:
+                    self._discovered_by_binding[(base_url, uuid)] = dict(discovered)
                 return Ok(
                     (
                         ServicePushOutcome(service="aiostreams", uuid=uuid, created=False),
                         clean_cfg,
-                        {},
+                        discovered,
                     )
                 )
 

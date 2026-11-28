@@ -369,3 +369,37 @@ def test_aiomanager_push_remote_preserves_encrypted_telemetry() -> None:
     assert dec_pushed.value["changelog"] == [{"id": "cl-1", "action": "addon_update"}]
     assert dec_pushed.value["watchSnapshot"] == {"tt0111161": 1800}
     assert dec_pushed.value["accounts"][0]["id"] == "acc-1"
+
+
+def test_build_nuvio_addons_payload_falls_back_to_custom_name() -> None:
+    from stream_weaver.providers.services.clients import build_nuvio_addons_payload
+
+    payload = build_nuvio_addons_payload(
+        [
+            {
+                "transportUrl": "https://meta.example.org/stremio/u-1",
+                "metadata": {"customName": "AIOMetadata"},
+                "flags": {"enabled": True},
+            },
+            {
+                "transportUrl": "https://streams.example.org/stremio/u-2/enc",
+                "metadata": {"customName": "AIOStreams"},
+                "manifest": {"name": ""},
+                "flags": {"enabled": True},
+            },
+        ]
+    )
+    assert payload == [
+        {
+            "url": "https://meta.example.org/stremio/u-1/manifest.json",
+            "name": "AIOMetadata",
+            "enabled": True,
+            "sort_order": 0,
+        },
+        {
+            "url": "https://streams.example.org/stremio/u-2/enc/manifest.json",
+            "name": "AIOStreams",
+            "enabled": True,
+            "sort_order": 1,
+        },
+    ]

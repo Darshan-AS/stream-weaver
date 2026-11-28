@@ -766,3 +766,63 @@ def test_prepare_aiomanager_and_zero_tracker_meta_compile_without_optional_keys(
     assert prep_meta["tracking"]["moreLikeThisSource"] == "tmdb"
     assert prep_meta["traktComments"] is False
     assert isinstance(inject_secrets(prep_meta, {"SECRET_TMDB_API_KEY": "tmdb-k"}), Ok)
+
+
+def test_aiostreams_pull_and_push_refresh_encrypted_password(tmp_path: Path) -> None:
+    t = tmp_path / "refresh-enc"
+    assert runner.invoke(app, ["init", str(t), "--from", str(EXAMPLE)]).exit_code == 0
+    paths = TenantPaths(t)
+
+    streams_uuid = "00000000-0000-4000-8000-000000000077"
+    (t / ".env").write_text(
+        "\n".join(
+            [
+                "AIOSTREAMS_URL=https://streams.example.org",
+                f"AIOSTREAMS_UUID={streams_uuid}",
+                "AIOSTREAMS_PASSWORD=pw1",
+                "SECRET_AIOSTREAMS_ENCRYPTED_PASSWORD=stale-enc",
+                "SECRET_TORBOX_API_KEY=tb-k",
+                "SECRET_TMDB_API_KEY=tmdb-k",
+                "SECRET_TMDB_ACCESS_TOKEN=tmdb-jwt",
+                "SECRET_TVDB_API_KEY=tvdb-k",
+                "",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    remote_doc = json.loads((t / "aiostreams.json").read_text(encoding="utf-8"))
+    current_enc = "eyJpIjoidjEiLCJlIjoicHVsbGVkLXBhc3MiLCJ0IjoiYSJ9"
+
+    def _handler(
+        method: str, url: str, _hdrs: Mapping[str, str], _body: Any
+    ) -> Result[HttpResponse, NetworkError]:
+        if method == "GET" and "/api/v1/user" in url:
+            return Ok(
+                HttpResponse(
+                    200,
+                    {"data": {"userData": remote_doc, "encryptedPassword": current_enc}},
+                    "",
+                )
+            )
+        if method == "PUT" and url.endswith("/api/v1/user"):
+            return Ok(HttpResponse(200, {"data": {"uuid": streams_uuid}}, ""))
+        return Err(NetworkError(message=f"Unhandled {method} {url}", url=url))
+
+    client = _FakeHttp(_handler)
+    pull_res = pull_workspace(paths, target="aiostreams", http_client=client)
+    assert isinstance(pull_res, Ok), pull_res
+    assert f"SECRET_AIOSTREAMS_ENCRYPTED_PASSWORD={current_enc}" in (t / ".env").read_text(
+        encoding="utf-8"
+    )
+
+    # Even if .env regresses to a stale value, pushing AIOStreams refreshes it via GET fallback
+    (t / ".env").write_text(
+        (t / ".env").read_text(encoding="utf-8").replace(current_enc, "stale-again"),
+        encoding="utf-8",
+    )
+    current_enc = "eyJpIjoidjIiLCJlIjoicHVzaGVkLXBhc3MiLCJ0IjoiYSJ9"
+    push_res = push_workspace(paths, target="aiostreams", http_client=client)
+    assert isinstance(push_res, Ok), push_res
+    assert f"SECRET_AIOSTREAMS_ENCRYPTED_PASSWORD={current_enc}" in (t / ".env").read_text(
+        encoding="utf-8"
+    )

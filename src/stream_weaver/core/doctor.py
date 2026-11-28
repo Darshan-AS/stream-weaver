@@ -270,12 +270,30 @@ def _probe_provisioned_uuid(
                     "warn",
                     f"UUID {uuid_val} requires SECRET_AIOSTREAMS_ENCRYPTED_PASSWORD (HTTP {resp.status_code})",
                 )
+            err_detail = ""
+            if isinstance(resp.data, Mapping):
+                err_obj = resp.data.get("error")
+                if isinstance(err_obj, Mapping):
+                    code = str(err_obj.get("code") or "").strip()
+                    msg = str(err_obj.get("message") or "").strip()
+                    err_detail = ": ".join(p for p in (code, msg) if p)
+                elif isinstance(err_obj, str):
+                    err_detail = err_obj.strip()
+                else:
+                    err_detail = str(resp.data.get("err") or resp.data.get("detail") or "").strip()
+            hint = (
+                " — SECRET_AIOSTREAMS_ENCRYPTED_PASSWORD does not match this server/password; "
+                "pull or push AIOStreams to refresh it"
+                if is_aiostreams and "ENCRYPTION_ERROR" in err_detail
+                else ""
+            )
+            suffix = f" ({err_detail}){hint}" if err_detail else ""
             return _make_check(
                 check_id,
                 "instances",
                 label,
                 "error",
-                f"Provisioned UUID {uuid_val} returned HTTP {resp.status_code}",
+                f"Provisioned UUID {uuid_val} returned HTTP {resp.status_code}{suffix}",
             )
 
 

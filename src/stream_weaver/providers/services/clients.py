@@ -241,12 +241,14 @@ def build_nuvio_addons_payload(addons: list[Any]) -> list[JsonDict]:
             url = f"{url}/manifest.json"
         raw_mf = addon.get("manifest")
         raw_flags = addon.get("flags")
+        raw_meta = addon.get("metadata")
         manifest: dict[str, Any] = raw_mf if isinstance(raw_mf, dict) else {}
         flags: dict[str, Any] = raw_flags if isinstance(raw_flags, dict) else {}
+        meta: dict[str, Any] = raw_meta if isinstance(raw_meta, dict) else {}
         p_addons.append(
             {
                 "url": url,
-                "name": str(manifest.get("name", "")),
+                "name": str(manifest.get("name") or meta.get("customName") or ""),
                 "enabled": flags.get("enabled", True) is not False,
                 "sort_order": idx,
             }

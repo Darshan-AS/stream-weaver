@@ -1291,7 +1291,7 @@ function renderStep4Launch(container, wiz, ctx, rerender) {
     stmStep.innerHTML = `
       <strong style="font-size:12.5px">2. Stremio / Direct Manifest Install</strong>
       <div style="font-size:11.5px;color:var(--muted);line-height:1.45">
-        Install AIOMetadata catalogs or inspect your AIOStreams addon configuration directly:
+        Stream Weaver syncs both AIOMetadata (catalogs) and AIOStreams (playable streams) automatically when you sign in to Nuvio/Stremio above. For manual installs, add <strong>both</strong>: copy the Metadata URL below <em>and</em> open AIOStreams Configure with your UUID to install its stream manifest (metadata alone shows &ldquo;Playback unavailable&rdquo;).
       </div>
     `;
     const linkBtns = document.createElement("div");

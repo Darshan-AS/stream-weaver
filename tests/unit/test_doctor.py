@@ -289,3 +289,44 @@ def test_run_health_checks_offline_mode_skips_network_and_reports_warnings() -> 
     by_id = {chk["id"]: chk for chk in report["checks"]}
     assert by_id["debrid.easynews"]["status"] == "warn"
     assert by_id["clients.nuvio"]["status"] == "warn"
+
+
+def test_doctor_surfaces_aiostreams_encryption_error_detail() -> None:
+    def _handler(
+        _method: str, url: str, _hdrs: Mapping[str, str] | None
+    ) -> Result[HttpResponse, NetworkError]:
+        if url.endswith("/manifest.json") and "stale-enc" in url:
+            return Ok(
+                HttpResponse(
+                    status_code=500,
+                    data={
+                        "success": False,
+                        "error": {
+                            "code": "ENCRYPTION_ERROR",
+                            "message": "An error occurred in the encryption service",
+                        },
+                    },
+                    text="",
+                )
+            )
+        if url.endswith("/manifest.json"):
+            return Ok(HttpResponse(status_code=200, data={"id": "com.viren070.aiostreams"}, text=""))
+        return Ok(HttpResponse(status_code=200, data={}, text=""))
+
+    client = FakeDoctorHttpClient(_handler)
+    report = run_health_checks(
+        env={
+            "AIOSTREAMS_URL": "https://streams.example.org",
+            "AIOSTREAMS_UUID": "00000000-0000-4000-8000-000000000001",
+            "SECRET_AIOSTREAMS_ENCRYPTED_PASSWORD": "stale-enc",
+        },
+        required_keys=["AIOSTREAMS_URL"],
+        http_client=client,
+        probe_network=True,
+    )
+    by_id = {chk["id"]: chk for chk in report["checks"]}
+    inst = by_id["aiostreams.instance"]
+    assert inst["status"] == "error"
+    assert "HTTP 500" in inst["detail"]
+    assert "ENCRYPTION_ERROR" in inst["detail"]
+    assert "SECRET_AIOSTREAMS_ENCRYPTED_PASSWORD" in inst["detail"]
