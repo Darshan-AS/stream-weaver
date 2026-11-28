@@ -25,6 +25,9 @@ let customGroupChoice = "primary";
 let customTimeoutChoice = 10000;
 let catalogOverrideFilter = "";
 let keywordDraft = "";
+let audioDrawerOpen = false;
+let expertDrawerOpen = false;
+let posterPatternDrawerOpen = false;
 
 const DEFAULT_FORMATTER_PRESETS = [
   {
@@ -536,6 +539,8 @@ function renderAdvancedFiltersSection(ctx) {
 
     const audioDrawer = document.createElement("details");
     audioDrawer.className = "adv-drawer";
+    audioDrawer.open = audioDrawerOpen;
+    audioDrawer.ontoggle = () => { audioDrawerOpen = audioDrawer.open; };
     audioDrawer.innerHTML = `
       <summary>
         <span class="adv-drawer-title">Stream Audio Languages</span>
@@ -578,6 +583,8 @@ function renderAdvancedFiltersSection(ctx) {
   const curKw = Array.isArray(adv.excludeKeywords) ? adv.excludeKeywords : [];
   const expertDrawer = document.createElement("details");
   expertDrawer.className = "adv-drawer";
+  expertDrawer.open = expertDrawerOpen;
+  expertDrawer.ontoggle = () => { expertDrawerOpen = expertDrawer.open; };
   expertDrawer.innerHTML = `
     <summary>
       <span class="adv-drawer-title">Advanced Filters — Size Cap, Seeders, Codecs &amp; Excluded Keywords</span>
@@ -1351,6 +1358,8 @@ function renderMetadataPowerSection(ctx) {
 
   if ((mp.posterProvider || "none") === "postersplus") {
     const det = document.createElement("details");
+    det.open = posterPatternDrawerOpen;
+    det.ontoggle = () => { posterPatternDrawerOpen = det.open; };
     det.style.cssText = "font-size:11.5px;color:var(--muted)";
     det.innerHTML = `<summary style="cursor:pointer;font-weight:600;color:var(--text-soft)">Advanced: Posters+ URL Pattern</summary>`;
     const urlIn = document.createElement("input");

@@ -519,7 +519,7 @@ async function saveSection(section, quiet = true) {
   }
   mutationEpoch += 1;
   dirty = true;
-  renderHeader();
+  render();
   await saveChanges(quiet);
 }
 
