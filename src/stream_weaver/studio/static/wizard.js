@@ -121,6 +121,10 @@ export function openSetupWizard(ctx) {
       .map(c => c.with.language)
   );
   const defaultDiscCol = ctx.isEnvKeyReady("SECRET_BINGECAT_TOKEN") ? "col-for-you-discovery" : "col-discover";
+  const existingWatchSource = String(prof?.meta?.with?.watchProgressSource || "").toLowerCase();
+  const initialTrackerMode = ["nuvio", "trakt", "simkl"].includes(existingWatchSource)
+    ? existingWatchSource
+    : (ctx.isEnvKeyReady("SECRET_TRAKT_TOKEN_ID") ? "trakt" : "nuvio");
 
   const wiz = {
     step: 1,
@@ -137,6 +141,7 @@ export function openSetupWizard(ctx) {
     selectedRegional: existingRegLangs,
     subtitlePref: (prof?.settings?.with?.subtitlePreferred) || "en",
     dualSubQuick: (st.dualSubtitles?.pairs?.length ? `${st.dualSubtitles.pairs[0][0]}:${st.dualSubtitles.pairs[0][1]}` : ""),
+    trackerMode: initialTrackerMode,
     nuvioEmail: prof?.nuvio?.email || "",
     nuvioPassword: "",
     nuvioProfileId: prof?.nuvio?.profileId || "",
@@ -844,13 +849,67 @@ function renderStep3Taste(container, wiz, ctx, rerender) {
   }
   container.appendChild(subBox);
 
+  // Watch Progress & Library Tracker (Nuvio Built-In requires zero third-party trackers)
+  const trkBox = document.createElement("div");
+  trkBox.className = "rows-box";
+  trkBox.innerHTML = `
+    <div style="font-size:13px;font-weight:600;margin-bottom:4px">3. Watch Progress &amp; Library Tracker</div>
+    <div style="font-size:11.5px;color:var(--muted);margin-bottom:8px">
+      Use Nuvio's built-in tracker (no Trakt/Simkl account needed) or pin a third-party tracker signed in on your device.
+    </div>
+  `;
+  const trkSel = document.createElement("select");
+  [
+    ["nuvio", "Nuvio Built-In (No Trakt / Simkl Needed)"],
+    ["trakt", "Trakt.tv (Sync with Trakt Account)"],
+    ["simkl", "Simkl (Sync with Simkl Account)"],
+  ].forEach(([val, lbl]) => {
+    const o = document.createElement("option");
+    o.value = val;
+    o.textContent = lbl;
+    if (wiz.trackerMode === val) o.selected = true;
+    trkSel.appendChild(o);
+  });
+  trkSel.onchange = () => { wiz.trackerMode = trkSel.value; };
+  trkBox.appendChild(trkSel);
+  container.appendChild(trkBox);
+
+  // Optional Power Add-ons (BingeCat & ItsOut!) — collapsible, zero errors when blank
+  const optDrawer = document.createElement("details");
+  optDrawer.className = "adv-drawer";
+  optDrawer.open = isWizardKeyReady(ctx, wiz, "SECRET_BINGECAT_TOKEN") || isWizardKeyReady(ctx, wiz, "SECRET_ITSOUT_TOKEN");
+  optDrawer.innerHTML = `
+    <summary>
+      <span class="adv-drawer-title">Optional Power Add-ons (BingeCat &amp; ItsOut!)</span>
+      <span class="pill">Optional</span>
+    </summary>
+  `;
+  const optBody = document.createElement("div");
+  optBody.className = "adv-drawer-body";
+  optBody.innerHTML = `
+    <div style="font-size:11.5px;color:var(--muted);margin-bottom:10px">
+      Completely optional — leave blank to skip without errors. You can configure these anytime later in <strong>Keys &amp; Accounts</strong>.
+    </div>
+  `;
+  const optGrid = document.createElement("div");
+  optGrid.className = "cards-grid";
+  optGrid.appendChild(
+    makeWizardEnvInput(ctx, "SECRET_BINGECAT_TOKEN", "BingeCat Token (AI Picks, Optional)", "https://bingecat.com")
+  );
+  optGrid.appendChild(
+    makeWizardEnvInput(ctx, "SECRET_ITSOUT_TOKEN", "ItsOut! Token (Release Alerts, Optional)", "https://itsout.elfhosted.com/configure")
+  );
+  optBody.appendChild(optGrid);
+  optDrawer.appendChild(optBody);
+  container.appendChild(optDrawer);
+
   // Nuvio Sign-In
   const nuvBox = document.createElement("div");
   nuvBox.className = "rows-box";
   const nuvioReady = Boolean(prof?.nuvio?.loginReady);
   nuvBox.innerHTML = `
     <div class="row-between" style="margin-bottom:6px">
-      <strong style="font-size:13px">3. Connect Your Nuvio Account (Optional now)</strong>
+      <strong style="font-size:13px">4. Connect Your Nuvio Account (Optional now)</strong>
       <span class="pill ${nuvioReady ? "ok" : "warn"}">${nuvioReady ? `Signed In ${escapeHtml(prof?.nuvio?.email || "")}` : "Optional · Connect Anytime"}</span>
     </div>
     <div style="font-size:11.5px;color:var(--muted);margin-bottom:10px">
@@ -923,7 +982,7 @@ function renderStep3Taste(container, wiz, ctx, rerender) {
   stHead.className = "row-between";
   stHead.style.marginBottom = "8px";
   stHead.innerHTML = `
-    <strong style="font-size:13px">4. Connect Stremio Account (Optional Dual-Sync)</strong>
+    <strong style="font-size:13px">5. Connect Stremio Account (Optional Dual-Sync)</strong>
     <span class="pill ${stReady ? "ok" : ""}">${stReady ? `Signed In ${escapeHtml(prof?.stremio?.email || st.tenant?.stremioEmail || "")}` : "Optional"}</span>
   `;
   stBox.appendChild(stHead);
@@ -1091,7 +1150,10 @@ function renderStep4Launch(container, wiz, ctx, rerender) {
       const enabledPacks = (st.packs || [])
         .filter(pk => {
           if (pk.id === "dual_subtitles") {
-            return Boolean(wiz.dualSubQuick) || ctx.isEnvKeyReady("SECRET_SUBSOURCE_API_KEY");
+            return Boolean(wiz.dualSubQuick) || isWizardKeyReady(ctx, wiz, "SECRET_SUBSOURCE_API_KEY");
+          }
+          if (pk.id === "release_alerts") {
+            return pk.enabled;
           }
           if (Array.isArray(pk.requiredSecrets) && pk.requiredSecrets.length) {
             return pk.enabled && pk.requiredSecrets.every(k => isWizardKeyReady(ctx, wiz, k));
@@ -1113,8 +1175,12 @@ function renderStep4Launch(container, wiz, ctx, rerender) {
         mut.debridServices = [{ id: wiz.debrid, enabled: true, priority: 1 }];
       }
       if (prof) {
-        const hasMdb = isWizardKeyReady(ctx, wiz, "SECRET_MDBLIST_API_KEY");
         const hasBingeCat = isWizardKeyReady(ctx, wiz, "SECRET_BINGECAT_TOKEN");
+        const trackerParams = wiz.trackerMode === "trakt"
+          ? { watchProgressSource: "trakt", librarySource: "trakt", moreLikeThisSource: "trakt", traktComments: true }
+          : (wiz.trackerMode === "simkl"
+            ? { watchProgressSource: "simkl", librarySource: "simkl", moreLikeThisSource: "tmdb", traktComments: false }
+            : { watchProgressSource: "nuvio", librarySource: "local", moreLikeThisSource: "tmdb", traktComments: false });
         mut.profile = {
           name: prof.name,
           collections: collectionsPayload,
@@ -1125,7 +1191,7 @@ function renderStep4Launch(container, wiz, ctx, rerender) {
             profileName: prof.nuvio.profileName || "",
             platforms: prof.nuvio.platforms,
           } : undefined,
-          meta: { enabled: hasMdb, ref: "default", with: prof.meta?.with || {} },
+          meta: { enabled: true, ref: "default", with: { ...(prof.meta?.with || {}), ...trackerParams } },
           settings: {
             enabled: true,
             ref: "default",

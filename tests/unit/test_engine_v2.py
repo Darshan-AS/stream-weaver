@@ -685,3 +685,84 @@ def test_workspace_loads_and_validates_after_adopt_without_bingecat(tmp_path: Pa
     # Removing aiomanager.json completely must also load cleanly
     (t / "aiomanager.json").unlink()
     assert isinstance(inspect_tenant_state(paths), Ok)
+
+
+def test_prepare_aiomanager_and_zero_tracker_meta_compile_without_optional_keys(tmp_path: Path) -> None:
+    from stream_weaver.core.aiomanager_accounts import ResolvedProfile
+    from stream_weaver.core.aiomanager_power import prepare_aiomanager_for_push
+    from stream_weaver.core.compile import compile_profile
+    from stream_weaver.core.library import Library
+    from stream_weaver.core.nuvio_meta import prepare_nuvio_meta_for_push
+    from stream_weaver.core.profiles import parse_profile
+    from stream_weaver.core.secrets import inject_secrets
+    from stream_weaver.resources import bundled_shared_library_root
+
+    mgr_raw = json.loads((EXAMPLE / "aiomanager.json").read_text(encoding="utf-8"))
+    core_env = {
+        "AIOSTREAMS_URL": "https://aiostreams.elfhosted.com",
+        "AIOSTREAMS_UUID": "00000000-0000-4000-8000-000000000001",
+        "SECRET_AIOSTREAMS_ENCRYPTED_PASSWORD": "enc",
+        "AIOMETADATA_URL": "https://aiometadata.elfhosted.com",
+        "AIOMETADATA_UUID": "00000000-0000-4000-8000-000000000002",
+        "SECRET_NUVIO_ACCESS_TOKEN": "nuvio-acc",
+        "SECRET_NUVIO_REFRESH_TOKEN": "nuvio-ref",
+        "SECRET_NUVIO_EMAIL": "u@example.com",
+        "SECRET_STREMIO_AUTH_KEY": "stremio-k",
+        "SECRET_STREMIO_EMAIL": "u@example.com",
+        "SECRET_TMDB_API_KEY": "tmdb-k",
+    }
+    prepared_mgr = prepare_aiomanager_for_push(mgr_raw, core_env)
+    assert isinstance(inject_secrets(prepared_mgr, core_env), Ok)
+    assert all(
+        "bingecat" not in str(a.get("transportUrl", "")).lower()
+        for a in prepared_mgr["accounts"][0]["addons"]
+    )
+
+    # Zero-tracker profile compiles cleanly with Nuvio built-in tracker and no MDBList/Trakt/BingeCat keys
+    t = tmp_path / "zero-tracker"
+    assert runner.invoke(app, ["init", str(t), "--from", str(EXAMPLE)]).exit_code == 0
+    paths = TenantPaths(t)
+    mut = apply_studio_mutation(
+        paths,
+        {
+            "profile": {
+                "name": "main",
+                "bingecatEnabled": False,
+                "collections": [{"ref": "col-discover"}],
+                "meta": {
+                    "enabled": True,
+                    "ref": "default",
+                    "with": {
+                        "watchProgressSource": "nuvio",
+                        "librarySource": "local",
+                        "moreLikeThisSource": "tmdb",
+                        "traktComments": False,
+                    },
+                },
+            }
+        },
+    )
+    assert isinstance(mut, Ok), mut
+    env_by_key = {e["key"]: e for e in mut.value["env"]}
+    assert env_by_key["SECRET_MDBLIST_API_KEY"]["required"] is False
+    assert env_by_key["SECRET_BINGECAT_TOKEN"]["required"] is False
+    assert env_by_key["SECRET_ITSOUT_TOKEN"]["required"] is False
+    assert env_by_key["SECRET_SUBSOURCE_API_KEY"]["required"] is False
+
+    prof_doc = json.loads((t / "profiles" / "main" / "profile.json").read_text(encoding="utf-8"))
+    prof_res = parse_profile(prof_doc)
+    assert isinstance(prof_res, Ok), prof_res
+    lib_roots = [t / "library"]
+    if (shared := bundled_shared_library_root()) is not None:
+        lib_roots.append(shared)
+    lib = Library.load(lib_roots)
+    cp_res = compile_profile(ResolvedProfile(profile=prof_res.value, instances={}, logins={}), lib, mgr_raw)
+    assert isinstance(cp_res, Ok), cp_res
+    assert cp_res.value.meta is not None
+    prep_meta = prepare_nuvio_meta_for_push(cp_res.value.meta, {"SECRET_TMDB_API_KEY": "tmdb-k"})
+    assert prep_meta["ratings"]["enabled"] is False
+    assert prep_meta["tracking"]["watchProgressSource"] == "nuvio"
+    assert prep_meta["tracking"]["librarySource"] == "local"
+    assert prep_meta["tracking"]["moreLikeThisSource"] == "tmdb"
+    assert prep_meta["traktComments"] is False
+    assert isinstance(inject_secrets(prep_meta, {"SECRET_TMDB_API_KEY": "tmdb-k"}), Ok)

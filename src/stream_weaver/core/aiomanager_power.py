@@ -16,9 +16,15 @@ from typing import Any
 from urllib.parse import urlparse
 
 from stream_weaver.core.errors import ConfigValidationError
+from stream_weaver.core.nuvio_meta import prepare_nuvio_meta_for_push
 from stream_weaver.core.profiles import ExtraAddon
 from stream_weaver.core.result import Err, Ok, Result
+from stream_weaver.core.secrets import inject_secrets
 from stream_weaver.core.types import EnvMap, JsonDict
+
+OPTIONAL_ADDON_SECRETS: frozenset[str] = frozenset(
+    {"SECRET_BINGECAT_TOKEN", "SECRET_WATCHLY_TOKEN", "SECRET_ITSOUT_TOKEN"}
+)
 
 _ADDON_NAME_RE = re.compile(r"^[a-z][a-z0-9_-]{0,31}$")
 DEFAULT_SYNC_INTERVAL_MINUTES = 15
@@ -390,3 +396,104 @@ def normalize_extra_addons(
         )
 
     return Ok(tuple(normalized))
+
+
+def _should_drop_optional_addon(entry: Mapping[str, Any], env: EnvMap) -> bool:
+    """True when an addon has unset secrets and is disabled or gated solely by optional tokens."""
+    match inject_secrets(entry, env):
+        case Ok():
+            return False
+        case Err(sec_err):
+            flags = entry.get("flags")
+            is_disabled = isinstance(flags, Mapping) and flags.get("enabled", True) is False
+            only_optional = bool(sec_err.missing_keys) and (
+                set(sec_err.missing_keys) <= OPTIONAL_ADDON_SECRETS
+            )
+            return is_disabled or only_optional
+
+
+def filter_optional_nuvio_collections(collections: Sequence[Any], env: EnvMap) -> list[Any]:
+    """Strips collection sources gated solely by unset optional addon tokens (and empty folders)."""
+    out: list[Any] = []
+    for col in collections:
+        if not isinstance(col, Mapping):
+            out.append(col)
+            continue
+        col_copy: JsonDict = copy.deepcopy(dict(col))
+        raw_folders = col_copy.get("folders")
+        if isinstance(raw_folders, list):
+            kept_folders: list[Any] = []
+            for fld in raw_folders:
+                if not isinstance(fld, Mapping):
+                    kept_folders.append(fld)
+                    continue
+                fld_copy: JsonDict = copy.deepcopy(dict(fld))
+                raw_sources = fld_copy.get("sources")
+                if isinstance(raw_sources, list):
+                    kept_sources: list[Any] = []
+                    for src in raw_sources:
+                        if isinstance(src, Mapping):
+                            match inject_secrets(src, env):
+                                case Err(sec_err) if (
+                                    bool(sec_err.missing_keys)
+                                    and set(sec_err.missing_keys) <= OPTIONAL_ADDON_SECRETS
+                                ):
+                                    continue
+                                case _:
+                                    pass
+                        kept_sources.append(src)
+                    if raw_sources and not kept_sources:
+                        continue
+                    fld_copy["sources"] = kept_sources
+                kept_folders.append(fld_copy)
+            col_copy["folders"] = kept_folders
+        out.append(col_copy)
+    return out
+
+
+def prepare_aiomanager_for_push(aiomanager_doc: Mapping[str, Any], env: EnvMap) -> JsonDict:
+    """
+    Strips disabled/optional unkeyed addons (e.g. BingeCat without `SECRET_BINGECAT_TOKEN`) and
+    prepares `nuvioMeta`/`nuvioCollections` inside `aiomanager_doc` prior to `inject_secrets`,
+    preserving every field byte-for-byte when all optional keys are set.
+    """
+    out: JsonDict = copy.deepcopy(dict(aiomanager_doc))
+
+    accounts = out.get("accounts")
+    if isinstance(accounts, list):
+        for acc in accounts:
+            if not isinstance(acc, dict):
+                continue
+            raw_addons = acc.get("addons")
+            if isinstance(raw_addons, list):
+                acc["addons"] = [
+                    a
+                    for a in raw_addons
+                    if not (isinstance(a, Mapping) and _should_drop_optional_addon(a, env))
+                ]
+            if isinstance(acc.get("nuvioMeta"), Mapping):
+                acc["nuvioMeta"] = prepare_nuvio_meta_for_push(acc["nuvioMeta"], env)
+            if isinstance(acc.get("nuvioCollections"), list):
+                acc["nuvioCollections"] = filter_optional_nuvio_collections(
+                    acc["nuvioCollections"], env
+                )
+
+    addons_sec = out.get("addons")
+    if isinstance(addons_sec, dict) and isinstance(addons_sec.get("savedAddons"), list):
+        addons_sec["savedAddons"] = [
+            sa
+            for sa in addons_sec["savedAddons"]
+            if not (isinstance(sa, Mapping) and _should_drop_optional_addon(sa, env))
+        ]
+
+    acc_states = out.get("accountStates")
+    if isinstance(acc_states, dict):
+        for st in acc_states.values():
+            if isinstance(st, dict) and isinstance(st.get("installedAddons"), list):
+                st["installedAddons"] = [
+                    ia
+                    for ia in st["installedAddons"]
+                    if not (isinstance(ia, Mapping) and _should_drop_optional_addon(ia, env))
+                ]
+
+    return out

@@ -51,7 +51,7 @@ from stream_weaver.core.nuvio_badges import (
     _encode_sync_string,
 )
 from stream_weaver.core.result import Err, Ok, Result
-from stream_weaver.core.types import JsonDict
+from stream_weaver.core.types import EnvMap, JsonDict
 
 VALID_NUVIO_META_PLATFORMS: Final[tuple[str, ...]] = VALID_NUVIO_BADGE_PLATFORMS
 
@@ -1479,3 +1479,23 @@ def decompile_nuvio_meta(
             return norm
         case Err():
             return doc
+
+
+def prepare_nuvio_meta_for_push(meta_doc: Mapping[str, Any], env: EnvMap) -> JsonDict:
+    """
+    Gracefully disables MDBList ratings when optional `{{SECRET_MDBLIST_API_KEY}}` is blank
+    in `env`, so zero-tracker users still receive TMDB hero trailers, tracking settings, and
+    Continue Watching configuration without errors.
+    """
+    out: JsonDict = copy.deepcopy(dict(meta_doc))
+    ratings = out.get("ratings")
+    if isinstance(ratings, dict):
+        raw_mdb = ratings.get("apiKey")
+        if (
+            isinstance(raw_mdb, str)
+            and "SECRET_MDBLIST_API_KEY" in raw_mdb
+            and not env.get("SECRET_MDBLIST_API_KEY", "").strip()
+        ):
+            ratings["enabled"] = False
+            ratings["apiKey"] = ""
+    return out

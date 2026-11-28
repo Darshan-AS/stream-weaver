@@ -41,8 +41,9 @@ def test_engine_inspect_and_mutate_synchronizes_entire_tenant(tmp_path: Path) ->
 
     env_by_key = {item["key"]: item for item in snap["env"]}
     assert env_by_key["SECRET_TORBOX_API_KEY"]["required"] is True
-    assert env_by_key["SECRET_SUBSOURCE_API_KEY"]["required"] is True
-    assert env_by_key["SECRET_ITSOUT_TOKEN"]["required"] is True
+    assert env_by_key["SECRET_SUBSOURCE_API_KEY"]["required"] is False
+    assert env_by_key["SECRET_ITSOUT_TOKEN"]["required"] is False
+    assert env_by_key["SECRET_BINGECAT_TOKEN"]["required"] is False
 
     # Apply a multi-layer Studio edit:
     # - Switch Debrid to Real-Debrid & disable dual_subtitles + release_alerts

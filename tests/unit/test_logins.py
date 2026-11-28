@@ -394,12 +394,19 @@ def test_nuvio_targets_work_without_aiomanager_or_stremio_and_skip_missing_meta_
     assert len(targets_res.value) == 1
     assert targets_res.value[0].master_password == ""
 
-    # Multi-doc push skips `meta` with a message when SECRET_MDBLIST_API_KEY is missing; single-doc `meta` errors
-    multi_res = push_nuvio(targets_res.value, ("meta", "settings"), ctx_res.value.env, _NoopNuvioSettingsHttp())
+    # Without optional SECRET_MDBLIST_API_KEY (but with required SECRET_TMDB_API_KEY), `meta` still pushes with ratings disabled
+    multi_ok = push_nuvio(targets_res.value, ("meta", "settings"), ctx_res.value.env, _NoopNuvioSettingsHttp())
+    assert isinstance(multi_ok, Ok), multi_ok
+    ok_msgs, _ = multi_ok.value
+    assert any("meta:" in m and "skipped" not in m for m in ok_msgs)
+
+    # Multi-doc push skips `meta` with a message when required SECRET_TMDB_API_KEY is missing; single-doc `meta` errors
+    env_no_tmdb = {k: v for k, v in ctx_res.value.env.items() if k != "SECRET_TMDB_API_KEY"}
+    multi_res = push_nuvio(targets_res.value, ("meta", "settings"), env_no_tmdb, _NoopNuvioSettingsHttp())
     assert isinstance(multi_res, Ok), multi_res
     msgs, _ = multi_res.value
-    assert any("meta: skipped" in m and "SECRET_MDBLIST_API_KEY" in m for m in msgs)
-    single_res = push_nuvio(targets_res.value, ("meta",), ctx_res.value.env, _NoopNuvioSettingsHttp())
+    assert any("meta: skipped" in m and "SECRET_TMDB_API_KEY" in m for m in msgs)
+    single_res = push_nuvio(targets_res.value, ("meta",), env_no_tmdb, _NoopNuvioSettingsHttp())
     assert isinstance(single_res, Err)
 
 
@@ -431,5 +438,9 @@ class _NoopNuvioSettingsHttp:
         if url.endswith("sync_pull_profile_settings_blob"):
             return Ok(HttpResponse(status_code=200, data={}, text="{}"))
         if url.endswith("sync_push_profile_settings_blob"):
+            return Ok(HttpResponse(status_code=200, data={"ok": True}, text="{}"))
+        if url.endswith("sync_pull_provider_credentials"):
+            return Ok(HttpResponse(status_code=200, data=[], text="[]"))
+        if url.endswith(("sync_seed_provider_credentials", "sync_push_provider_credentials")):
             return Ok(HttpResponse(status_code=200, data={"ok": True}, text="{}"))
         raise AssertionError(f"unexpected url {url}")

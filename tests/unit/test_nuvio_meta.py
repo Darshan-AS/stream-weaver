@@ -631,3 +631,35 @@ def test_tmdb_modern_home_is_tv_only_optional_and_roundtrips() -> None:
     pulled = decompile_nuvio_meta(blobs)
     assert pulled["tmdbEnrichment"]["modernHome"] is True
     assert set(pulled["platforms"]) == {"tv", "desktop", "mobile"}
+
+
+def test_prepare_nuvio_meta_for_push_supports_zero_tracker_without_mdblist() -> None:
+    from stream_weaver.core.nuvio_meta import prepare_nuvio_meta_for_push
+
+    doc = json.loads(json.dumps(FULL_DOC))
+    doc["ratings"]["apiKey"] = "{{SECRET_MDBLIST_API_KEY}}"
+    doc["tmdbEnrichment"]["apiKey"] = "{{SECRET_TMDB_API_KEY}}"
+    doc["traktComments"] = False
+    doc["tracking"] = {
+        "watchProgressSource": "nuvio",
+        "librarySource": "local",
+        "moreLikeThisSource": "tmdb",
+        "simklAnimeId": "imdb",
+        "continueWatchingDays": 60,
+    }
+    norm = _normalized(doc)
+    minimal_env = {"SECRET_TMDB_API_KEY": "tmdb-key-only"}
+
+    prepared = prepare_nuvio_meta_for_push(norm, minimal_env)
+    assert prepared["ratings"]["enabled"] is False
+    assert prepared["ratings"]["apiKey"] == ""
+    assert prepared["tmdbEnrichment"]["enabled"] is True
+    assert prepared["tracking"]["watchProgressSource"] == "nuvio"
+    assert prepared["tracking"]["librarySource"] == "local"
+    assert prepared["tracking"]["moreLikeThisSource"] == "tmdb"
+    assert prepared["traktComments"] is False
+    assert isinstance(inject_secrets(prepared, minimal_env), Ok)
+
+    # Fully-keyed env preserves every field untouched
+    full_env = {**minimal_env, "SECRET_MDBLIST_API_KEY": "mdb-key-123"}
+    assert prepare_nuvio_meta_for_push(norm, full_env) == norm

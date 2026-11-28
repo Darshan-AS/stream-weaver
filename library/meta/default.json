@@ -51,6 +51,11 @@
       "type": "bool",
       "label": "Blur Unwatched Episode Thumbnails (Desktop/Mobile)",
       "default": false
+    },
+    "traktComments": {
+      "type": "bool",
+      "label": "Trakt Comments",
+      "default": true
     }
   },
   "meta": {
@@ -94,7 +99,7 @@
         "collections": true
       }
     },
-    "traktComments": true,
+    "traktComments": "${traktComments}",
     "episodeRatings": "${episodeRatings}",
     "tracking": {
       "watchProgressSource": "${watchProgressSource}",

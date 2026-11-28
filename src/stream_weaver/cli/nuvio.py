@@ -19,10 +19,15 @@ from stream_weaver.core.aiomanager_accounts import (
     apply_managed_accounts,
     build_managed_account,
 )
+from stream_weaver.core.aiomanager_power import (
+    OPTIONAL_ADDON_SECRETS,
+    filter_optional_nuvio_collections,
+)
 from stream_weaver.core.compile import CompiledProfile
 from stream_weaver.core.composition import eject_collections, eject_doc
 from stream_weaver.core.errors import StreamWeaverError
 from stream_weaver.core.library import Library
+from stream_weaver.core.nuvio_meta import prepare_nuvio_meta_for_push
 from stream_weaver.core.nuvio_settings import active_blocks, normalize_nuvio_settings_doc
 from stream_weaver.core.profiles import Profile, profile_to_doc
 from stream_weaver.core.result import Err, Ok, Result
@@ -131,11 +136,23 @@ def push_nuvio(
     for t in targets:
         cp = t.compiled
         if "collections" in docs and cp.collections is not None:
-            payload: JsonDict = {"addons": [], "nuvioCollections": cp.collections_doc}
+            filtered_addons: list[JsonDict] = []
+            for addon in _account_addons(t):
+                match inject_secrets(addon, working):
+                    case Err(sec_err) if (
+                        bool(sec_err.missing_keys)
+                        and set(sec_err.missing_keys) <= OPTIONAL_ADDON_SECRETS
+                    ):
+                        continue
+                    case _:
+                        pass
+                filtered_addons.append(addon)
+            payload: JsonDict = {
+                "addons": filtered_addons,
+                "nuvioCollections": filter_optional_nuvio_collections(cp.collections_doc, working),
+            }
             if t.profile_name_hint:
                 payload["nuvioProfileName"] = t.profile_name_hint
-            # sync_account pushes addons too; for a collections-only push we pass the account's real addon list
-            payload["addons"] = _account_addons(t)
             match inject_secrets(payload, working):
                 case Err(sec_err):
                     return Err(StreamWeaverError(f"[{t.name}] {sec_err}"))
@@ -155,7 +172,8 @@ def push_nuvio(
         ):
             if kind not in docs or doc is None:
                 continue
-            match inject_secrets(doc, working):
+            prepared_doc = prepare_nuvio_meta_for_push(doc, working) if kind == "meta" else doc
+            match inject_secrets(prepared_doc, working):
                 case Err(doc_sec_err):
                     if kind == "meta" and len(docs) > 1:
                         messages.append(f"[{t.name}] meta: skipped ({doc_sec_err})")

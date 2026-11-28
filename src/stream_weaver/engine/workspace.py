@@ -37,10 +37,12 @@ from stream_weaver.core.aiomanager_accounts import (
 )
 from stream_weaver.core.aiomanager_power import (
     DEFAULT_CINEMETA_CONFIG,
+    OPTIONAL_ADDON_SECRETS,
     apply_aiomanager_power,
     inspect_aiomanager_power,
     inspect_extra_addons,
     normalize_extra_addons,
+    prepare_aiomanager_for_push,
 )
 from stream_weaver.core.aiometadata_power import (
     apply_aiometadata_power,
@@ -49,6 +51,7 @@ from stream_weaver.core.aiometadata_power import (
 )
 from stream_weaver.core.aiostreams_packs import (
     DEBRID_PROVIDERS,
+    OPTIONAL_AIOSTREAMS_PACK_SECRETS,
     RESOLUTION_CAPS,
     STREAM_AUDIO_LANGUAGES,
     STRELINGO_LANGUAGES,
@@ -100,6 +103,7 @@ from stream_weaver.core.instances import (
 )
 from stream_weaver.core.library import Library, RecipeUiSummary, describe_recipe
 from stream_weaver.core.logins import LoginBinding, login_env_key, resolve_login_binding
+from stream_weaver.core.nuvio_meta import prepare_nuvio_meta_for_push
 from stream_weaver.core.profiles import (
     Appearance,
     ExtraAddon,
@@ -1379,10 +1383,13 @@ def inspect_tenant_state(
         "SECRET_TMDB_ACCESS_TOKEN",
         "SECRET_TVDB_API_KEY",
     }
+    _optional_enhancement_secrets = OPTIONAL_ADDON_SECRETS | OPTIONAL_AIOSTREAMS_PACK_SECRETS
     required_keys.update(required_multi_debrid_secrets(streams_doc))
     for st in pack_statuses:
         if st.enabled:
-            required_keys.update(st.spec.required_secrets)
+            required_keys.update(
+                k for k in st.spec.required_secrets if k not in _optional_enhancement_secrets
+            )
     for ca in custom_stream_addons_view:
         if ca.get("enabled", True):
             required_keys.update(
@@ -1438,7 +1445,11 @@ def inspect_tenant_state(
         cp = compiled_by_name[prof.name]
         for extra in prof.extra_addons:
             if extra.enabled:
-                required_keys.update(m.group(1) for m in SECRET_PLACEHOLDER_RE.finditer(extra.transport_url))
+                required_keys.update(
+                    m.group(1)
+                    for m in SECRET_PLACEHOLDER_RE.finditer(extra.transport_url)
+                    if m.group(1) not in _optional_enhancement_secrets
+                )
 
         active_cols: list[JsonDict] = []
         compiled_cols = cp.collections_doc
@@ -1453,7 +1464,9 @@ def inspect_tenant_state(
             if isinstance(ref_id, str) and ("collection", ref_id) in ws.library.recipes:
                 rec = ws.library.recipes[("collection", ref_id)]
                 summary = describe_recipe(rec, ws.library, with_params=with_params)
-                required_keys.update(summary.required_secrets)
+                required_keys.update(
+                    k for k in summary.required_secrets if k not in _optional_enhancement_secrets
+                )
                 folders_view = []
                 for f_idx, f in enumerate(summary.folders):
                     cf = comp_folders[f_idx] if f_idx < len(comp_folders) else {}
@@ -1534,7 +1547,6 @@ def inspect_tenant_state(
             )
 
         if prof.meta is not None:
-            required_keys.add("SECRET_MDBLIST_API_KEY")
             required_keys.add("SECRET_TMDB_API_KEY")
 
         badges_with = prof.badges.get("with") if isinstance(prof.badges, Mapping) else None
@@ -3668,12 +3680,15 @@ def push_workspace(
                             acc["nuvioProfileName"] = rp.profile.nuvio.profile_name
                         acc_payload = cp.account_payload()
                         if "nuvioMeta" in acc_payload:
-                            match inject_secrets(acc_payload["nuvioMeta"], env_snap):
+                            prepared_meta = prepare_nuvio_meta_for_push(
+                                acc_payload["nuvioMeta"], env_snap
+                            )
+                            match inject_secrets(prepared_meta, env_snap):
                                 case Err(m_err):
                                     local_notes.append(f"[{cp.name}] meta: skipped ({m_err})")
                                     acc_payload.pop("nuvioMeta", None)
                                 case Ok():
-                                    pass
+                                    acc_payload["nuvioMeta"] = prepared_meta
                         acc.update(acc_payload)
 
             if svc_id == "aiometadata" and cur_ws.compiled:
@@ -3691,7 +3706,11 @@ def push_workspace(
                 else (
                     prepare_aiometadata_for_push(scrubbed_cfg, env_snap)
                     if svc_id == "aiometadata"
-                    else scrubbed_cfg
+                    else (
+                        prepare_aiomanager_for_push(scrubbed_cfg, env_snap)
+                        if svc_id == "aiomanager"
+                        else scrubbed_cfg
+                    )
                 )
             )
             match inject_secrets(payload, env_snap):

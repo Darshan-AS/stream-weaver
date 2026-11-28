@@ -70,6 +70,17 @@ def test_pack_toggle_is_lossless_and_drops_unused_secret_requirements() -> None:
     }
     assert prepare_aiostreams_for_push(raw, full_env) == raw
 
+    # Even when `release_alerts` and `dual_subtitles` stay enabled, unset optional tokens strip
+    # only `ito` and `ssc`/`sl*` while preserving keyless presets (`ssp`, `bso`, `osb`, `osv`)
+    prepared_all_on = prepare_aiostreams_for_push(raw, core_env)
+    kept_ids = {p.get("instanceId") for p in prepared_all_on["presets"]}
+    assert "ito" not in kept_ids
+    assert "ssc" not in kept_ids
+    assert "ssp" in kept_ids
+    assert "bso" in kept_ids
+    assert "osb" in kept_ids
+    assert isinstance(inject_secrets(prepared_all_on, core_env), Ok)
+
 
 def test_prepare_aiometadata_for_push_unblocks_day_one_without_trakt_or_mdblist() -> None:
     meta_raw = json.loads((EXAMPLE / "aiometadata.json").read_text(encoding="utf-8"))

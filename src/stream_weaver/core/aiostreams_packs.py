@@ -698,11 +698,17 @@ def sync_aiomanager_cached_debrid_catalog(
     return out
 
 
+OPTIONAL_AIOSTREAMS_PACK_SECRETS: frozenset[str] = frozenset(
+    {"SECRET_ITSOUT_TOKEN", "SECRET_SUBSOURCE_API_KEY"}
+)
+
+
 def prepare_aiostreams_for_push(aiostreams_doc: Mapping[str, Any], env: EnvMap) -> JsonDict:
     """
-    Strips `enabled: false` presets whose `{{SECRET_*}}` placeholders are unset in `env` and
-    gracefully disables optional RPDB posters when `SECRET_RPDB_API_KEY` is blank—preserving all
-    fields byte-for-byte when keys are present (zero diff drift on fully-keyed tenants).
+    Strips `enabled: false` presets (and optional enhancement presets whose optional token
+    like `SECRET_ITSOUT_TOKEN` or `SECRET_SUBSOURCE_API_KEY` is unset) from `env`, and gracefully
+    disables optional RPDB posters when `SECRET_RPDB_API_KEY` is blank—preserving all fields
+    byte-for-byte when keys are present (zero diff drift on fully-keyed tenants).
     """
     out: JsonDict = copy.deepcopy(dict(aiostreams_doc))
     raw_rpdb = out.get("rpdbApiKey")
@@ -718,13 +724,18 @@ def prepare_aiostreams_for_push(aiostreams_doc: Mapping[str, Any], env: EnvMap) 
     dropped_ids: set[str] = set()
     kept_presets: list[Any] = []
     for preset in raw_presets:
-        if isinstance(preset, Mapping) and preset.get("enabled") is False:
+        if isinstance(preset, Mapping):
             match inject_secrets(preset, env):
-                case Err():
-                    pid = str(preset.get("instanceId") or "")
-                    if pid:
-                        dropped_ids.add(pid)
-                    continue
+                case Err(sec_err):
+                    is_disabled = preset.get("enabled") is False
+                    only_optional = bool(sec_err.missing_keys) and (
+                        set(sec_err.missing_keys) <= OPTIONAL_AIOSTREAMS_PACK_SECRETS
+                    )
+                    if is_disabled or only_optional:
+                        pid = str(preset.get("instanceId") or "")
+                        if pid:
+                            dropped_ids.add(pid)
+                        continue
                 case Ok():
                     pass
         kept_presets.append(preset)
