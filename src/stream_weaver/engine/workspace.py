@@ -63,6 +63,7 @@ from stream_weaver.core.aiostreams_packs import (
     inspect_aiostreams_packs,
     inspect_dual_subtitle_pairs,
     inspect_stream_preferences,
+    is_personal_trakt_catalog,
     prepare_aiometadata_for_push,
     prepare_aiostreams_for_push,
     sync_aiomanager_cached_debrid_catalog,
@@ -1521,7 +1522,7 @@ def inspect_tenant_state(
                     s_cid = str(s_comp.get("catalogId") or "")
                     if s_cid.startswith("mdblist."):
                         required_keys.add("SECRET_MDBLIST_API_KEY")
-                    elif s_cid.startswith("trakt."):
+                    elif is_personal_trakt_catalog(s_cid):
                         required_keys.add("SECRET_TRAKT_TOKEN_ID")
             inline_tpl = (
                 copy.deepcopy(dict(raw_item))

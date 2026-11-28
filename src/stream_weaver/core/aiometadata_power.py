@@ -15,6 +15,7 @@ import urllib.parse
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from stream_weaver.core.aiostreams_packs import is_personal_trakt_catalog
 from stream_weaver.core.errors import ConfigValidationError
 from stream_weaver.core.result import Err, Ok, Result
 from stream_weaver.core.types import JsonDict
@@ -593,7 +594,7 @@ def required_aiometadata_power_secrets(doc: Mapping[str, Any]) -> tuple[str, ...
                 continue
             cid = str(cat.get("id") or "")
             src = str(cat.get("source") or "")
-            if src == "trakt" or cid.startswith("trakt."):
+            if is_personal_trakt_catalog(cid, src):
                 keys.add("SECRET_TRAKT_TOKEN_ID")
             elif src == "mdblist" or cid.startswith("mdblist."):
                 keys.add("SECRET_MDBLIST_API_KEY")

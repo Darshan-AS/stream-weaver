@@ -99,6 +99,17 @@ def test_prepare_aiometadata_for_push_unblocks_day_one_without_trakt_or_mdblist(
     assert prepared_meta["apiKeys"]["rpdb"] == ""
     assert isinstance(inject_secrets(prepared_meta, minimal_meta_env), Ok)
 
+    # Even on unmodified starter `meta_raw` (which enables public `trakt.trending.*`),
+    # `prepare_aiometadata_for_push` blanks `traktTokenId`, disables personal Trakt catalogs,
+    # keeps public `trakt.trending.movies` enabled, and passes `inject_secrets`.
+    prepared_starter = prepare_aiometadata_for_push(meta_raw, minimal_meta_env)
+    assert prepared_starter["apiKeys"]["traktTokenId"] == ""
+    by_cid = {(c["id"], c["type"]): c for c in prepared_starter["catalogs"]}
+    assert by_cid[("trakt.trending.movies", "movie")]["enabled"] is True
+    assert by_cid[("trakt.unwatched", "series")]["enabled"] is False
+    assert by_cid[("trakt.calendar", "series")]["enabled"] is False
+    assert isinstance(inject_secrets(prepared_starter, minimal_meta_env), Ok)
+
     # Fully-keyed tenant preserves every `apiKeys` placeholder untouched
     full_meta_env = {
         **minimal_meta_env,

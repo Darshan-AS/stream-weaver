@@ -435,6 +435,15 @@ def test_aiometadata_power_providers_ai_search_posters_and_catalogs() -> None:
     assert set(insp["catalogs"][0].keys()) == {"id", "name", "type", "source", "enabled", "showInHome"}
     assert required_aiometadata_power_secrets(raw) == (
         "SECRET_TMDB_API_KEY",
+        "SECRET_TVDB_API_KEY",
+    )
+    with_personal_trakt = json.loads(json.dumps(raw))
+    for cat in with_personal_trakt["catalogs"]:
+        if cat.get("id") == "trakt.upnext":
+            cat["enabled"] = True
+            cat["showInHome"] = True
+    assert required_aiometadata_power_secrets(with_personal_trakt) == (
+        "SECRET_TMDB_API_KEY",
         "SECRET_TRAKT_TOKEN_ID",
         "SECRET_TVDB_API_KEY",
     )

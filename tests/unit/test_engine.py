@@ -44,6 +44,7 @@ def test_engine_inspect_and_mutate_synchronizes_entire_tenant(tmp_path: Path) ->
     assert env_by_key["SECRET_SUBSOURCE_API_KEY"]["required"] is False
     assert env_by_key["SECRET_ITSOUT_TOKEN"]["required"] is False
     assert env_by_key["SECRET_BINGECAT_TOKEN"]["required"] is False
+    assert env_by_key["SECRET_TRAKT_TOKEN_ID"]["required"] is False
 
     # Apply a multi-layer Studio edit:
     # - Switch Debrid to Real-Debrid & disable dual_subtitles + release_alerts

@@ -290,6 +290,24 @@ def required_aiostreams_secrets(aiostreams_doc: Mapping[str, Any]) -> tuple[str,
     return tuple(sorted(keys))
 
 
+PUBLIC_TRAKT_CATALOG_PREFIXES: tuple[str, ...] = (
+    "trakt.trending.",
+    "trakt.popular.",
+    "trakt.most_favorited.",
+    "trakt.anticipated.",
+    "trakt.boxoffice.",
+)
+
+
+def is_personal_trakt_catalog(catalog_id: str, source: str = "") -> bool:
+    """True when a Trakt catalog requires a user's personal OAuth `traktTokenId`."""
+    cid = catalog_id.strip().lower()
+    src = source.strip().lower()
+    if not (src == "trakt" or cid.startswith("trakt.")):
+        return False
+    return not cid.startswith(PUBLIC_TRAKT_CATALOG_PREFIXES)
+
+
 def required_aiometadata_secrets(aiometadata_doc: Mapping[str, Any]) -> tuple[str, ...]:
     """
     Returns only the `SECRET_*` keys strictly required by active features and *enabled* catalogs
@@ -313,7 +331,7 @@ def required_aiometadata_secrets(aiometadata_doc: Mapping[str, Any]) -> tuple[st
                 continue
             cid = str(cat.get("id") or "")
             src = str(cat.get("source") or "")
-            if src == "trakt" or cid.startswith("trakt."):
+            if is_personal_trakt_catalog(cid, src):
                 keys.add("SECRET_TRAKT_TOKEN_ID")
             elif src == "mdblist" or cid.startswith("mdblist."):
                 keys.add("SECRET_MDBLIST_API_KEY")
@@ -783,7 +801,7 @@ def prepare_aiometadata_for_push(aiometadata_doc: Mapping[str, Any], env: EnvMap
                 continue
             cid = str(cat.get("id") or "")
             src = str(cat.get("source") or "")
-            if (trakt_unset and (src == "trakt" or cid.startswith("trakt."))) or (
+            if (trakt_unset and is_personal_trakt_catalog(cid, src)) or (
                 mdb_unset and (src == "mdblist" or cid.startswith("mdblist."))
             ):
                 cat["enabled"] = False

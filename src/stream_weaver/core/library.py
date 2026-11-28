@@ -27,6 +27,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from stream_weaver.core.aiostreams_packs import is_personal_trakt_catalog
 from stream_weaver.core.errors import ConfigValidationError
 from stream_weaver.core.result import Err, Ok, Result
 from stream_weaver.core.secrets import SECRET_PLACEHOLDER_RE
@@ -327,7 +328,7 @@ def _infer_secrets(node: Any, library: Library, seen_refs: set[tuple[str, str]])
             if node.get(field_name) == val:
                 secrets.add(_SYMBOLIC_SECRET_HINTS[(field_name, val)])
         cat_id = node.get("catalogId")
-        if isinstance(cat_id, str) and cat_id.startswith("trakt."):
+        if isinstance(cat_id, str) and is_personal_trakt_catalog(cat_id):
             secrets.add("SECRET_TRAKT_TOKEN_ID")
         ref = node.get("ref")
         if isinstance(ref, str) and "${" not in ref:
