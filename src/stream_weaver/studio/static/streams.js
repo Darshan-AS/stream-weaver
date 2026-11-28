@@ -880,8 +880,8 @@ function renderPacksAndCustomAddonsSection(ctx) {
     installBtn.innerHTML = `${icon("plus", 14)} <span>Install into AIOStreams</span>`;
     installBtn.onclick = () => {
       if (!Array.isArray(st.customStreamAddons)) st.customStreamAddons = [];
-      const slug = m.id.replace(/[^a-zA-Z0-9]/g, "").slice(0, 8).toLowerCase() || "cst";
-      const instanceId = `cst_${slug}_${Date.now().toString(36).slice(-3)}`;
+      const slug = (m.id || m.name || "addon").replace(/[^a-zA-Z0-9]/g, "").toLowerCase().slice(0, 6) || "addon";
+      const instanceId = `u${slug}${Date.now().toString(36).slice(-2)}`;
       st.customStreamAddons.push({
         instanceId,
         name: m.name,
@@ -897,6 +897,14 @@ function renderPacksAndCustomAddonsSection(ctx) {
     };
 
     assignRow.append(grpL, toL, installBtn);
+    if (/contraband/i.test(`${m.id || ""} ${m.name || ""} ${m.manifestUrl || ""}`)) {
+      const tip = document.createElement("div");
+      tip.className = "pill warn";
+      tip.style.cssText = "white-space:normal;line-height:1.4;margin-top:8px";
+      tip.textContent =
+        "ServiceWrap is enabled automatically so Debrid resolves Contraband torrents. If you use Real-Debrid/AllDebrid/Premiumize (non-TorBox), turn OFF Instant-Play Cached Streams Only and keep Minimum P2P Seeders at 0 so uncached courses appear.";
+      prev.appendChild(tip);
+    }
     prev.appendChild(assignRow);
     customBox.appendChild(prev);
   }
@@ -922,6 +930,14 @@ function renderPacksAndCustomAddonsSection(ctx) {
       sub.className = "col-item-meta";
       sub.innerHTML = `<code>${escapeHtml(addon.instanceId)}</code> · ${escapeHtml(addon.manifestUrl)}`;
       left.append(sw, sub);
+      if (addon.enabled && /contraband/i.test(`${addon.instanceId || ""} ${addon.name || ""} ${addon.manifestUrl || ""}`)) {
+        const tip = document.createElement("div");
+        tip.className = "pill warn";
+        tip.style.cssText = "white-space:normal;line-height:1.35;margin-top:6px";
+        tip.textContent =
+          "ServiceWrap is enabled automatically so Debrid resolves Contraband torrents. If you use Real-Debrid/AllDebrid/Premiumize (non-TorBox), turn OFF Instant-Play Cached Streams Only and keep Minimum P2P Seeders at 0 so uncached courses appear.";
+        left.appendChild(tip);
+      }
 
       const right = document.createElement("div");
       right.className = "row-wrap";

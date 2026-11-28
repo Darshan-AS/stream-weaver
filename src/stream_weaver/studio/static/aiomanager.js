@@ -390,6 +390,14 @@ function renderStandaloneAddonsCard(ctx) {
       ctx.saveSection("profile", true);
     };
     cRow.append(cnL, addBtn);
+    if (/contraband/i.test(`${m.id || ""} ${m.name || ""} ${m.manifestUrl || m.transportUrl || ""}`)) {
+      const warn = document.createElement("div");
+      warn.className = "pill warn";
+      warn.style.cssText = "white-space:normal;line-height:1.4;margin-top:8px";
+      warn.textContent =
+        "Contraband emits raw torrent infoHash streams that Nuvio cannot play directly. Install it under Streams & Metadata → Addons & Portals (inside AIOStreams) instead so Debrid resolves playback.";
+      prev.appendChild(warn);
+    }
     prev.appendChild(cRow);
     instBox.appendChild(prev);
   }
@@ -419,6 +427,14 @@ function renderStandaloneAddonsCard(ctx) {
     meta.className = "col-item-meta";
     meta.innerHTML = `Slug: <code>${escapeHtml(addon.name)}</code> · URL: <code>${escapeHtml(addon.transportUrl)}</code>`;
     left.append(sw, meta);
+    if (en && /contraband/i.test(`${addon.name || ""} ${addon.customName || ""} ${addon.transportUrl || ""}`)) {
+      const warn = document.createElement("div");
+      warn.className = "pill warn";
+      warn.style.cssText = "white-space:normal;line-height:1.35;margin-top:6px";
+      warn.textContent =
+        "Contraband emits raw torrent infoHash streams that Nuvio cannot play directly. Install it under Streams & Metadata → Addons & Portals (inside AIOStreams) instead so Debrid resolves playback.";
+      left.appendChild(warn);
+    }
 
     const right = document.createElement("div");
     right.className = "row-wrap";

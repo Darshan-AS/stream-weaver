@@ -265,6 +265,49 @@ def test_custom_stream_addons_preserves_managed_presets_and_wires_groups() -> No
     )
 
 
+def test_custom_stream_addons_auto_enables_service_wrap_for_stream_addons() -> None:
+    raw = _load_example("aiostreams.json")
+    without_wrap = copy.deepcopy(raw)
+    without_wrap["serviceWrap"] = {"enabled": False}
+
+    # Installing a Contraband-like stream custom addon enables serviceWrap and sets mediaTypes
+    cb_res = apply_custom_stream_addons(
+        without_wrap,
+        [
+            {
+                "name": "Contraband",
+                "manifestUrl": "https://raw.githubusercontent.com/org/aio_contraband/main/manifest.json",
+                "enabled": True,
+                "group": "primary",
+                "resources": ["catalog", "meta", "stream"],
+                "timeout": 5000,
+            }
+        ],
+    )
+    assert isinstance(cb_res, Ok), cb_res
+    assert cb_res.value["serviceWrap"]["enabled"] is True
+    added = [p for p in cb_res.value["presets"] if p["options"].get("name") == "Contraband"]
+    assert len(added) == 1
+    assert added[0]["options"]["mediaTypes"] == []
+
+    # Subtitles-only custom addon leaves serviceWrap.enabled=False untouched
+    sub_res = apply_custom_stream_addons(
+        without_wrap,
+        [
+            {
+                "name": "Extra Subs",
+                "manifestUrl": "https://subs.example.com/manifest.json",
+                "enabled": True,
+                "group": "subtitles",
+                "resources": ["subtitles"],
+                "timeout": 8000,
+            }
+        ],
+    )
+    assert isinstance(sub_res, Ok), sub_res
+    assert sub_res.value["serviceWrap"]["enabled"] is False
+
+
 # ---------------------------------------------------------------------------
 # 3. AIOStreams Power — Formatter Presets & Sample Simulator
 # ---------------------------------------------------------------------------

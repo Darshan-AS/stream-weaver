@@ -555,6 +555,7 @@ def apply_custom_stream_addons(
     used_ids: set[str] = set(protected_ids)
     new_custom_presets: list[JsonDict] = []
     group_by_id: dict[str, str] = {}
+    has_enabled_stream_addon = False
 
     for idx, item in enumerate(addons):
         if not isinstance(item, Mapping):
@@ -628,7 +629,11 @@ def apply_custom_stream_addons(
         opts_doc["manifestUrl"] = manifest_url
         opts_doc["timeout"] = timeout
         opts_doc["resources"] = parsed_resources
+        opts_doc.setdefault("mediaTypes", [])
         preset_doc["options"] = opts_doc
+
+        if preset_doc["enabled"] and "stream" in parsed_resources:
+            has_enabled_stream_addon = True
 
         new_custom_presets.append(preset_doc)
         group_by_id[inst_id] = raw_group
@@ -683,6 +688,12 @@ def apply_custom_stream_addons(
         title_matching = out.get("titleMatching")
         if removed_ids and isinstance(title_matching, dict) and isinstance(title_matching.get("addons"), list):
             title_matching["addons"] = [a for a in title_matching["addons"] if a not in removed_ids]
+
+    if has_enabled_stream_addon:
+        raw_wrap = out.get("serviceWrap")
+        wrap_doc: JsonDict = dict(raw_wrap) if isinstance(raw_wrap, Mapping) else {}
+        wrap_doc["enabled"] = True
+        out["serviceWrap"] = wrap_doc
 
     return Ok(out)
 
